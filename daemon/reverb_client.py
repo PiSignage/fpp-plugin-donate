@@ -7,6 +7,8 @@ import json
 import logging
 import re
 import ssl
+import time
+import uuid
 from urllib.parse import urlsplit
 from websockets.asyncio.client import connect
 
@@ -39,13 +41,29 @@ def settings(identity, data):
     port = data.get('port')
     channel = data.get('channel')
     prefix = 'private-fpp.controller.'+identity[1]+'.'
-    expected = prefix+hmac.new(hashlib.sha256(identity[2].encode()).hexdigest().encode(), ('fpp-channel-v1:'+identity[1]).encode(), hashlib.sha256).hexdigest()
+    match = re.fullmatch(re.escape(prefix)+r'([a-f0-9]{32})\.([a-f0-9]{64})', channel or '') if isinstance(channel,str) else None
+    generation = match.group(1) if match else ''
+    expected = prefix+generation+'.'+hmac.new(hashlib.sha256(identity[2].encode()).hexdigest().encode(), ('fpp-channel-v2:'+identity[1]+':'+generation).encode(), hashlib.sha256).hexdigest()
     if (not isinstance(host,str) or host.lower()!=urlsplit(identity[0]).hostname or
         not re.fullmatch(r'[A-Za-z0-9.-]{1,253}',host) or type(port) is not int or not 1<=port<=65535 or
         data.get('scheme')!='wss' or not isinstance(key,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',key) or
         data.get('controller_uuid')!=identity[1] or channel!=expected or data.get('auth_path')!=AUTH_PATH):
         raise Invalid()
-    return f'wss://{host}:{port}/app/{key}?protocol=7&client=fpp-donate&version=0.7.0', key, channel
+    return f'wss://{host}:{port}/app/{key}?protocol=7&client=fpp-donate&version=0.8.0', key, channel
+
+def accept_test(identity, channel, data, seen, now):
+    if not isinstance(data,dict) or set(data)!= {'event_id','controller_uuid','issued_at','expires_at','test','signature'}: return False
+    event_id=data['event_id']; issued=data['issued_at']; expires=data['expires_at']
+    if not isinstance(event_id,str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',event_id): return False
+    if data['controller_uuid']!=identity[1] or data['test'] is not True or type(issued) is not int or type(expires) is not int or expires-issued!=30 or not issued-5<=now<expires: return False
+    signature=data['signature']
+    expected=hmac.new(hashlib.sha256(identity[2].encode()).hexdigest().encode(),f'fpp-test-v1:{channel}:{event_id}:{issued}:{expires}'.encode(),hashlib.sha256).hexdigest()
+    if not isinstance(signature,str) or not re.fullmatch(r'[a-f0-9]{64}',signature) or not hmac.compare_digest(signature,expected): return False
+    for key in list(seen):
+        if seen[key]<=now: del seen[key]
+    if event_id in seen or len(seen)>=4096: return False
+    seen[event_id]=expires
+    return True
 
 class NoRedirectConnect(connect):
     def process_redirect(self, exc):
@@ -54,7 +72,8 @@ class NoRedirectConnect(connect):
 async def bounded(fn, *args):
     return await asyncio.wait_for(asyncio.to_thread(fn, *args), timeout=12)
 
-async def session(identity, state, verify, metric=lambda _: None):
+async def session(identity, state, verify, metric=lambda _: None, seen=None):
+    if seen is None: seen={}
     state('connecting')
     result = await bounded(verify, identity)
     if result=='rejected': raise Rejected()
@@ -74,6 +93,8 @@ async def session(identity, state, verify, metric=lambda _: None):
                 result=await bounded(verify,identity)
                 if result=='rejected': raise Rejected()
                 if result!='verified': raise ConnectionError()
+                fresh=settings(identity,await bounded(request,identity,'/api/fpp/websocket'))
+                if fresh!=(url,key,channel): raise ConnectionError()
                 metric('authenticated')
                 next_verify=loop.time()+60
             try: raw=await asyncio.wait_for(ws.recv(),timeout=1)
@@ -100,17 +121,22 @@ async def session(identity, state, verify, metric=lambda _: None):
             elif event=='pusher:ping': await ws.send(json.dumps({'event':'pusher:pong','data':{}}))
             elif event=='pusher:pong': pong_deadline=None
             elif event=='pusher:error': raise ConnectionError()
-            # All application events intentionally ignored in this stage.
+            elif event=='fpp.synthetic.test' and phase=='subscribed' and msg.get('channel')==channel:
+                if accept_test(identity,channel,data,seen,int(time.time())):
+                    LOG.info('Synthetic test event received: %s',data['event_id'])
+                    metric('test_received')
+            # All other application events ignored.
 
 async def reconnect(identity,state,verify,metric=lambda _: None):
     delay=5
+    seen={}
     while True:
         subscribed_at=None
         def update(value):
             nonlocal subscribed_at
             if value=='subscribed': subscribed_at=asyncio.get_running_loop().time()
             state(value)
-        try: await session(identity,update,verify,metric)
+        try: await session(identity,update,verify,metric,seen)
         except Rejected: state('rejected'); await asyncio.sleep(60); metric('retry'); continue
         except (Invalid,ValueError,TypeError): state('invalid_response')
         except Exception: state('unavailable')
@@ -123,6 +149,7 @@ async def supervise(load,publish,stop,verify,details=None,interval=2):
     import time
     def metric(value):
         if value=='authenticated': stats['last_authentication']=int(time.time())
+        elif value=='test_received': stats['last_test_event']=int(time.time())
         elif value=='retry': stats['reconnections']+=1
     def update(value):
         nonlocal current_state
@@ -138,7 +165,7 @@ async def supervise(load,publish,stop,verify,details=None,interval=2):
             if current!=previous:
                 if task:
                     task.cancel(); await asyncio.gather(task,return_exceptions=True); task=None
-                previous=current; stats.update(connected_at=None,last_authentication=None,reconnections=0); update(current[0])
+                previous=current; stats.pop('last_test_event',None); stats.update(connected_at=None,last_authentication=None,reconnections=0); update(current[0])
                 if current[0]=='ready':
                     update('connecting'); task=asyncio.create_task(reconnect(current[1],update,verify,metric))
             if current_state!=last:

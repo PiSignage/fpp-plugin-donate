@@ -7,7 +7,8 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'daemon'))
 import reverb_client as r
 I=('https://example.org','12345678-1234-1234-1234-123456789abc','a'*64)
-C='private-fpp.controller.'+I[1]+'.'+r.hmac.new(r.hashlib.sha256(I[2].encode()).hexdigest().encode(), ('fpp-channel-v1:'+I[1]).encode(),r.hashlib.sha256).hexdigest()
+G='0'*32
+C='private-fpp.controller.'+I[1]+'.'+G+'.'+r.hmac.new(r.hashlib.sha256(I[2].encode()).hexdigest().encode(), ('fpp-channel-v2:'+I[1]+':'+G).encode(),r.hashlib.sha256).hexdigest()
 D=dict(host='example.org',port=443,scheme='wss',key='key',controller_uuid=I[1],channel=C,auth_path=r.AUTH_PATH)
 class Settings(unittest.TestCase):
     def test_valid(self): self.assertTrue(r.settings(I,D)[0].startswith('wss://example.org:443/'))
@@ -64,4 +65,16 @@ class Supervisor(unittest.IsolatedAsyncioTestCase):
             task=asyncio.create_task(r.bounded(lambda:None)); await asyncio.sleep(0); task.cancel()
             with self.assertRaises(asyncio.CancelledError): await task
             self.assertEqual(wait.call_args.kwargs['timeout'],12)
+class Events(unittest.TestCase):
+    def payload(self):
+        d=dict(event_id='12345678-1234-1234-1234-123456789abc',controller_uuid=I[1],issued_at=100,expires_at=130,test=True)
+        d['signature']=r.hmac.new(r.hashlib.sha256(I[2].encode()).hexdigest().encode(),f"fpp-test-v1:{C}:{d['event_id']}:100:130".encode(),r.hashlib.sha256).hexdigest()
+        return d
+    def test_valid_duplicate(self):
+        seen={}; d=self.payload(); self.assertTrue(r.accept_test(I,C,d,seen,100)); self.assertFalse(r.accept_test(I,C,d,seen,101))
+    def test_invalid(self):
+        for change in [dict(test=False),dict(signature='a'*64),dict(controller_uuid='other'),dict(issued_at=True),dict(extra=1)]:
+            self.assertFalse(r.accept_test(I,C,self.payload()|change,{},100))
+    def test_expiry(self): self.assertFalse(r.accept_test(I,C,self.payload(),{},130))
+    def test_wrong_channel(self): self.assertFalse(r.accept_test(I,'other',self.payload(),{},100))
 if __name__=='__main__': unittest.main()
