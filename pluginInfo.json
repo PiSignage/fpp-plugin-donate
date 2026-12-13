@@ -17,9 +17,15 @@
         }
     ],
     "privacy": {
-        "summary": "Configuration and local credential storage foundation. No outbound requests in this release.",
-        "sends": [],
-        "collects": [],
+        "summary": "On administrator request, pairs with the configured HTTPS FPP Donate server and verifies controller identity.",
+        "sends": [
+            "Pairing code",
+            "Controller bearer token"
+        ],
+        "collects": [
+            "Controller UUID and authentication token",
+            "Controller name and active status"
+        ],
         "sensors": [],
         "remoteAccess": "none",
         "systemChanges": [

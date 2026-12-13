@@ -26,5 +26,5 @@ mkdir -p -m 700 "$PRIVATE"
 chmod 700 "$PRIVATE"
 chmod 600 "$CONFIG"
 if [[ $(id -u) == 0 ]]; then chown fpp:fpp "$PRIVATE" "$CONFIG"; fi
-printf '[%s] FPP Donate 0.2.0 installed; configuration preserved.\n' "$(date -Is)" >> "$LOGDIR/plugin-fpp-plugin-donate.log"
+printf '[%s] FPP Donate 0.3.0 installed; configuration preserved.\n' "$(date -Is)" >> "$LOGDIR/plugin-fpp-plugin-donate.log"
 echo 'FPP Donate installation complete.'
