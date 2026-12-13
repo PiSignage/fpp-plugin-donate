@@ -1,4 +1,4 @@
-"""FPP Donate lifecycle service; no payment or WebSocket operations."""
+"""FPP Donate lifecycle service; no payment operations."""
 import argparse
 import fcntl
 import http.client
@@ -146,18 +146,11 @@ def main():
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
-    lifecycle = Lifecycle(lambda: snapshot(args.config_dir))
-    last = None
-    try:
-        while not stop.is_set():
-            state = lifecycle.tick(time.monotonic())
-            if state != last:
-                logging.info('Controller state: %s', state)
-                last = state
-            publish(args.status, state)
-            stop.wait(2)
-    finally:
-        publish(args.status, 'stopped')
+    import asyncio
+    from reverb_client import supervise
+    logging.getLogger('websockets').setLevel(logging.CRITICAL)
+    asyncio.run(supervise(lambda: snapshot(args.config_dir),
+                          lambda state: publish(args.status, state), stop, verify))
 
 
 if __name__ == '__main__':

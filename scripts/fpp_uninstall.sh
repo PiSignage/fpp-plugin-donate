@@ -6,6 +6,7 @@ if [[ -f /etc/systemd/system/fpp-donate.service ]]; then
     rm /etc/systemd/system/fpp-donate.service
     systemctl daemon-reload
 fi
-rm -f /opt/fpp-donate-service/service.py
+rm -f /opt/fpp-donate-service/service.py /opt/fpp-donate-service/reverb_client.py
+rm -rf /opt/fpp-donate-service/venv
 rmdir /opt/fpp-donate-service 2>/dev/null || true
 echo 'FPP Donate removed. Persistent configuration and logs retained.'

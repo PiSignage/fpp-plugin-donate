@@ -53,17 +53,17 @@ try {
     $statusPath='/run/fpp-donate/status.json';
     if (!is_link($statusPath) && is_file($statusPath) && filesize($statusPath)<=1024) {
         $status=json_decode((string)file_get_contents($statusPath),true);
-        $labels=['starting'=>'Starting','disabled'=>'Idle — plugin disabled','unpaired'=>'Idle — not paired','storage_error'=>'Storage error','verified'=>'API authentication verified','rejected'=>'Authentication rejected','unavailable'=>'Server unavailable — retrying','invalid_response'=>'Invalid server response','stopped'=>'Stopped'];
+        $labels=['connecting'=>'Connecting to Reverb','subscribed'=>'WebSocket subscribed','starting'=>'Starting','disabled'=>'Idle — plugin disabled','unpaired'=>'Idle — not paired','storage_error'=>'Storage error','verified'=>'API authentication verified','rejected'=>'Authentication rejected','unavailable'=>'Server unavailable — retrying','invalid_response'=>'Invalid server response','stopped'=>'Stopped'];
         if (is_array($status) && is_int($status['updated_at']??null) && abs(time()-$status['updated_at'])<=30 && is_string($status['state']??null)) $donateService=$labels[$status['state']]??'Unknown';
     }
 } catch (\Throwable $e) {}
 $donateEscape=static fn($v)=>htmlspecialchars($v,ENT_QUOTES,'UTF-8');
 ?>
 <div class="container-fluid">
-<div class="d-flex justify-content-between align-items-center mb-3"><h2>FPP Donate <small class="text-muted">0.5.0</small></h2><a class="btn btn-outline-secondary" href="https://github.com/PiSignage/fpp-plugin-donate" target="_blank" rel="noopener noreferrer">GitHub Repository</a></div>
+<div class="d-flex justify-content-between align-items-center mb-3"><h2>FPP Donate <small class="text-muted">0.6.0</small></h2><a class="btn btn-outline-secondary" href="https://github.com/PiSignage/fpp-plugin-donate" target="_blank" rel="noopener noreferrer">GitHub Repository</a></div>
 <?php if ($donateError): ?><div class="alert alert-danger"><?= $donateEscape($donateError) ?></div><?php endif; ?>
 <?php if ($donateSaved): ?><div class="alert alert-success"><?= $donateEscape($donateSaved) ?></div><?php endif; ?>
-<div class="card mb-3"><div class="card-header">Connection Status</div><div class="card-body"><p><strong>Plugin:</strong> <?= !$donateConfig?'Unavailable':($donateConfig['enabled']?'Enabled':'Disabled') ?></p><p><strong>Controller:</strong> <?= $donateCorrupt?'Credential recovery required':($donatePaired?($donateVerified?'Paired — verified in this request':'Credentials stored (not verified in this request)'):'Not paired') ?></p><p class="mb-0"><strong>Connection:</strong> <?= $donateEscape($donateService) ?> <small class="text-muted">(refresh page; WebSocket not implemented)</small></p></div></div>
+<div class="card mb-3"><div class="card-header">Connection Status</div><div class="card-body"><p><strong>Plugin:</strong> <?= !$donateConfig?'Unavailable':($donateConfig['enabled']?'Enabled':'Disabled') ?></p><p><strong>Controller:</strong> <?= $donateCorrupt?'Credential recovery required':($donatePaired?($donateVerified?'Paired — verified in this request':'Credentials stored (not verified in this request)'):'Not paired') ?></p><p class="mb-0"><strong>Connection:</strong> <?= $donateEscape($donateService) ?> <small class="text-muted">(refresh page)</small></p></div></div>
 <?php if ($donateConfig && $donateCsrf && !$donateCorrupt): ?>
 <form method="post"><input type="hidden" name="donate_csrf" value="<?= $donateEscape($donateCsrf) ?>">
 <div class="card mb-3"><div class="card-header">General Settings</div><div class="card-body">

@@ -17,10 +17,11 @@
         }
     ],
     "privacy": {
-        "summary": "Pairs on administrator request and periodically verifies controller identity when enabled and paired.",
+        "summary": "Pairs on administrator request and maintains an authenticated receive-only WebSocket when enabled and paired.",
         "sends": [
             "Pairing code",
-            "Controller bearer token"
+            "Controller bearer token",
+            "Socket ID and controller channel"
         ],
         "collects": [
             "Controller UUID and authentication token",
@@ -30,7 +31,8 @@
         "remoteAccess": "none",
         "systemChanges": [
             "Creates persistent plugin configuration and private storage",
-            "Installs an unprivileged systemd background service"
+            "Installs an unprivileged systemd background service",
+            "Installs isolated Python WebSocket dependency"
         ],
         "closedCode": false,
         "other": "none"
