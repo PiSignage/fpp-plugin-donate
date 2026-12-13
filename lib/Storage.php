@@ -58,6 +58,16 @@ final class Storage {
         if (!preg_match('/\A[a-f0-9]{64}\z/',$token)||!preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i',$uuid)) throw new \InvalidArgumentException('Invalid credentials.');
         $this->locked(function() use($server,$uuid,$token){if ($this->config()['server_url']!==$server || $this->credentials()!==null) throw new \RuntimeException('Server changed or credentials already exist.'); $this->write($this->private.'/credentials.json',['server_url'=>$server,'controller_uuid'=>$uuid,'token'=>$token]);});
     }
+    // Remove only the credential file, including malformed regular files.
+    public function removeCredentials(): void {
+        $this->locked(function(){
+            $p=$this->private.'/credentials.json';
+            clearstatcache(true,$p);
+            if (is_link($p)) throw new \RuntimeException('Unsafe credential path.');
+            if (!file_exists($p)) return;
+            if (!is_file($p) || !@unlink($p)) throw new \RuntimeException('Cannot remove credentials.');
+        });
+    }
     public function csrf(): string {
         return $this->locked(function(){ $p=$this->private.'/csrf.json'; if (!file_exists($p)&&!is_link($p)) $this->write($p,['token'=>bin2hex(random_bytes(32))]); $t=$this->read($p)['token']??null; if (!is_string($t)||!preg_match('/\A[a-f0-9]{64}\z/',$t)) throw new \RuntimeException('Invalid CSRF storage.'); return $t; });
     }

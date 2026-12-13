@@ -8,6 +8,7 @@ $donateVerified = null;
 $donateError = $donateSaved = '';
 $donateConfig = null;
 $donatePaired = false;
+$donateCorrupt = false;
 $donateCsrf = '';
 try {
     $donateStore = new Storage($settings['configDirectory']);
@@ -15,7 +16,11 @@ try {
     if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
         if (!is_string($_POST['donate_csrf']??null)||!hash_equals($donateCsrf,$_POST['donate_csrf'])) throw new \InvalidArgumentException('Invalid request. Reload the page.');
         $action=$_POST['donate_action']??'save';
-        if ($action==='pair') {
+        if ($action==='unpair') {
+            if (($_POST['confirm_unpair']??null)!=='1') throw new \InvalidArgumentException('Confirm removal of local credentials.');
+            try {$donateStore->removeCredentials();} catch (\Throwable $e) {throw new \InvalidArgumentException('Unable to remove local credentials. Check storage permissions and path.');}
+            $donateSaved='Local credentials removed. Revoke the old credentials in Laravel before pairing again.';
+        } elseif ($action==='pair') {
             if ($donateStore->credentials()!==null) throw new \InvalidArgumentException('Credentials already stored.');
             $code=$_POST['pairing_code']??null;
             if (!is_string($code)) throw new \InvalidArgumentException('Enter an eight-digit pairing code.');
@@ -38,15 +43,19 @@ try {
         } else throw new \InvalidArgumentException('Invalid action.');
     }
 } catch (\FppDonate\ApiException|\InvalidArgumentException $e) {$donateError=$e->getMessage();} catch (\Throwable $e) {$donateError='Storage unavailable. Check installation and permissions.';}
-try {if (isset($donateStore)) {$donateConfig=$donateStore->config(); $donatePaired=$donateStore->credentials()!==null;}} catch (\Throwable $e) {$donateConfig=null; $donateError='Storage unavailable. Check installation and permissions.';}
+try {if (isset($donateStore)) {$donateConfig=$donateStore->config();}} catch (\Throwable $e) {$donateConfig=null; $donateError='Storage unavailable. Check installation and permissions.';}
+if (isset($donateStore)) {
+    try {$donatePaired=$donateStore->credentials()!==null;} catch (\Throwable $e) {$donateCorrupt=true;}
+}
+
 $donateEscape=static fn($v)=>htmlspecialchars($v,ENT_QUOTES,'UTF-8');
 ?>
 <div class="container-fluid">
-<div class="d-flex justify-content-between align-items-center mb-3"><h2>FPP Donate <small class="text-muted">0.3.0</small></h2><a class="btn btn-outline-secondary" href="https://github.com/PiSignage/fpp-plugin-donate" target="_blank" rel="noopener noreferrer">GitHub Repository</a></div>
+<div class="d-flex justify-content-between align-items-center mb-3"><h2>FPP Donate <small class="text-muted">0.4.0</small></h2><a class="btn btn-outline-secondary" href="https://github.com/PiSignage/fpp-plugin-donate" target="_blank" rel="noopener noreferrer">GitHub Repository</a></div>
 <?php if ($donateError): ?><div class="alert alert-danger"><?= $donateEscape($donateError) ?></div><?php endif; ?>
 <?php if ($donateSaved): ?><div class="alert alert-success"><?= $donateEscape($donateSaved) ?></div><?php endif; ?>
-<div class="card mb-3"><div class="card-header">Connection Status</div><div class="card-body"><p><strong>Plugin:</strong> <?= !$donateConfig?'Unavailable':($donateConfig['enabled']?'Enabled':'Disabled') ?></p><p><strong>Controller:</strong> <?= $donatePaired?($donateVerified?'Paired — verified in this request':'Credentials stored (not verified in this request)'):'Not paired' ?></p><p class="mb-0"><strong>Connection:</strong> Disconnected (service not installed)</p></div></div>
-<?php if ($donateConfig && $donateCsrf): ?>
+<div class="card mb-3"><div class="card-header">Connection Status</div><div class="card-body"><p><strong>Plugin:</strong> <?= !$donateConfig?'Unavailable':($donateConfig['enabled']?'Enabled':'Disabled') ?></p><p><strong>Controller:</strong> <?= $donateCorrupt?'Credential recovery required':($donatePaired?($donateVerified?'Paired — verified in this request':'Credentials stored (not verified in this request)'):'Not paired') ?></p><p class="mb-0"><strong>Connection:</strong> Disconnected (service not installed)</p></div></div>
+<?php if ($donateConfig && $donateCsrf && !$donateCorrupt): ?>
 <form method="post"><input type="hidden" name="donate_csrf" value="<?= $donateEscape($donateCsrf) ?>">
 <div class="card mb-3"><div class="card-header">General Settings</div><div class="card-body">
 <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="enabled" id="donateEnabled" <?= $donateConfig['enabled']?'checked':'' ?>><label class="form-check-label" for="donateEnabled">Enable FPP Donate</label></div>
@@ -56,9 +65,11 @@ $donateEscape=static fn($v)=>htmlspecialchars($v,ENT_QUOTES,'UTF-8');
 <script>(()=>{const e=document.getElementById('donateEnvironment'),u=document.getElementById('donateServer');let custom=e.value==='custom'?u.value:'https://donate.test';function sync(){u.readOnly=e.value==='hosted';u.value=u.readOnly?'https://donate.fpp-zettle.co.uk':custom;}u.addEventListener('input',()=>{if(e.value==='custom')custom=u.value;});e.addEventListener('change',sync);sync();})();</script>
 <?php endif; ?>
 <div class="card mb-3"><div class="card-header">Controller Pairing</div><div class="card-body">
-<?php if ($donateConfig && $donateCsrf): ?>
+<?php if ($donateCsrf && ($donateConfig || $donateCorrupt)): ?>
 <form method="post"><input type="hidden" name="donate_csrf" value="<?= $donateEscape($donateCsrf) ?>">
-<?php if ($donatePaired): ?>
+<?php if ($donateCorrupt): ?>
+<div class="alert alert-warning">Stored credentials are invalid or unreadable. Recover by removing local credentials below. General settings are preserved.</div>
+<?php elseif ($donatePaired): ?>
 <p>Credentials stored. Authentication is checked only when requested.</p>
 <?php if ($donateVerified): ?><p><strong>Controller:</strong> <?= $donateEscape($donateVerified['name']) ?><br><strong>UUID:</strong> <?= $donateEscape($donateVerified['controller_uuid']) ?></p><?php endif; ?>
 <button class="btn btn-primary" name="donate_action" value="verify">Test Connection</button>
@@ -66,4 +77,13 @@ $donateEscape=static fn($v)=>htmlspecialchars($v,ENT_QUOTES,'UTF-8');
 <p>Generate a pairing code in Laravel, then enter it below. Enable FPP administrative authentication and verify private storage is not web-accessible before pairing.</p>
 <label for="donateCode">Pairing code</label><input id="donateCode" name="pairing_code" class="form-control mb-2" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" required>
 <button class="btn btn-primary" name="donate_action" value="pair">Pair Controller</button>
-<?php endif; ?></form><?php endif; ?></div></div></div>
+<?php endif; ?></form>
+<?php if ($donatePaired || $donateCorrupt): ?>
+<form method="post" class="mt-3 border rounded p-3">
+<input type="hidden" name="donate_csrf" value="<?= $donateEscape($donateCsrf) ?>">
+<p>Removing local credentials does not revoke them on Laravel. Revoke the old credentials in the web administration interface before pairing again.</p>
+<div class="form-check mb-2"><input type="checkbox" class="form-check-input" id="donateConfirmUnpair" name="confirm_unpair" value="1" required><label class="form-check-label" for="donateConfirmUnpair">I confirm removal of local credentials.</label></div>
+<button type="submit" class="btn btn-outline-danger" name="donate_action" value="unpair"><?= $donateCorrupt?'Remove invalid credentials':'Unpair Controller' ?></button>
+</form>
+<?php endif; ?>
+<?php endif; ?></div></div></div>
