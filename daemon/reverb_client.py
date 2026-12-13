@@ -49,7 +49,7 @@ def settings(identity, data):
         data.get('scheme')!='wss' or not isinstance(key,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',key) or
         data.get('controller_uuid')!=identity[1] or channel!=expected or data.get('auth_path')!=AUTH_PATH):
         raise Invalid()
-    return f'wss://{host}:{port}/app/{key}?protocol=7&client=fpp-donate&version=0.8.0', key, channel
+    return f'wss://{host}:{port}/app/{key}?protocol=7&client=fpp-donate&version=0.9.0', key, channel
 
 def accept_test(identity, channel, data, seen, now):
     if not isinstance(data,dict) or set(data)!= {'event_id','controller_uuid','issued_at','expires_at','test','signature'}: return False
@@ -59,6 +59,8 @@ def accept_test(identity, channel, data, seen, now):
     signature=data['signature']
     expected=hmac.new(hashlib.sha256(identity[2].encode()).hexdigest().encode(),f'fpp-test-v1:{channel}:{event_id}:{issued}:{expires}'.encode(),hashlib.sha256).hexdigest()
     if not isinstance(signature,str) or not re.fullmatch(r'[a-f0-9]{64}',signature) or not hmac.compare_digest(signature,expected): return False
+    if hasattr(seen, "claim"):
+        return seen.claim(event_id, expires, now)
     for key in list(seen):
         if seen[key]<=now: del seen[key]
     if event_id in seen or len(seen)>=4096: return False
@@ -122,14 +124,19 @@ async def session(identity, state, verify, metric=lambda _: None, seen=None):
             elif event=='pusher:pong': pong_deadline=None
             elif event=='pusher:error': raise ConnectionError()
             elif event=='fpp.synthetic.test' and phase=='subscribed' and msg.get('channel')==channel:
-                if accept_test(identity,channel,data,seen,int(time.time())):
+                try:
+                    accepted = accept_test(identity,channel,data,seen,int(time.time()))
+                except (OSError, ValueError, TypeError):
+                    LOG.warning('Replay storage unavailable; synthetic event rejected')
+                    raise ConnectionError() from None
+                if accepted:
                     LOG.info('Synthetic test event received: %s',data['event_id'])
                     metric('test_received')
             # All other application events ignored.
 
-async def reconnect(identity,state,verify,metric=lambda _: None):
+async def reconnect(identity,state,verify,metric=lambda _: None, ledger=None):
     delay=5
-    seen={}
+    seen=ledger if ledger is not None else {}
     while True:
         subscribed_at=None
         def update(value):
@@ -143,7 +150,7 @@ async def reconnect(identity,state,verify,metric=lambda _: None):
         if subscribed_at is not None and asyncio.get_running_loop().time()-subscribed_at>=60: delay=5
         await asyncio.sleep(delay); metric('retry'); delay=min(delay*2,60)
 
-async def supervise(load,publish,stop,verify,details=None,interval=2):
+async def supervise(load,publish,stop,verify,details=None,interval=2,replay_directory=None):
     previous=None; task=None; current_state='starting'; last=None
     stats={'connected_at':None,'last_authentication':None,'reconnections':0}
     import time
@@ -167,7 +174,12 @@ async def supervise(load,publish,stop,verify,details=None,interval=2):
                     task.cancel(); await asyncio.gather(task,return_exceptions=True); task=None
                 previous=current; stats.pop('last_test_event',None); stats.update(connected_at=None,last_authentication=None,reconnections=0); update(current[0])
                 if current[0]=='ready':
-                    update('connecting'); task=asyncio.create_task(reconnect(current[1],update,verify,metric))
+                    update('connecting')
+                    if replay_directory is None:
+                        task=asyncio.create_task(reconnect(current[1],update,verify,metric))
+                    else:
+                        from replay import ReplayLedger
+                        task=asyncio.create_task(reconnect(current[1],update,verify,metric,ReplayLedger(replay_directory,current[1])))
             if current_state!=last:
                 LOG.info('Controller state: %s',current_state); last=current_state
             if task and task.done():

@@ -26,7 +26,7 @@ mkdir -p -m 700 "$PRIVATE"
 chmod 700 "$PRIVATE"
 chmod 600 "$CONFIG"
 if [[ $(id -u) == 0 ]]; then chown fpp:fpp "$PRIVATE" "$CONFIG"; fi
-printf '[%s] FPP Donate 0.8.0 installed; configuration preserved.\n' "$(date -Is)" >> "$LOGDIR/plugin-fpp-plugin-donate.log"
+printf '[%s] FPP Donate 0.9.0 installed; configuration preserved.\n' "$(date -Is)" >> "$LOGDIR/plugin-fpp-plugin-donate.log"
 # FPP plugin hooks must have root privileges for systemd installation.
 if [[ $(id -u) != 0 ]]; then
     echo 'Run this installer as root to install the service.' >&2; exit 1
@@ -40,6 +40,7 @@ install -d -m 755 /opt/fpp-donate-service
 python3 -m venv /opt/fpp-donate-service/venv
 /opt/fpp-donate-service/venv/bin/python -m pip install --disable-pip-version-check --no-deps 'websockets==15.0.1'
 install -m 644 "$PLUGIN_DIR/daemon/reverb_client.py" /opt/fpp-donate-service/reverb_client.py
+install -m 644 "$PLUGIN_DIR/daemon/replay.py" /opt/fpp-donate-service/replay.py
 install -m 644 "$PLUGIN_DIR/daemon/service.py" /opt/fpp-donate-service/service.py
 sed "s|@CONFIGDIR@|$CONFIGDIR|g" "$PLUGIN_DIR/daemon/fpp-donate.service" > /etc/systemd/system/fpp-donate.service
 chmod 644 /etc/systemd/system/fpp-donate.service

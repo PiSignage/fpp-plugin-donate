@@ -153,7 +153,8 @@ def main():
     logging.getLogger('websockets').setLevel(logging.CRITICAL)
     asyncio.run(supervise(lambda: snapshot(args.config_dir),
                           lambda state: publish(args.status, state), stop, verify,
-                          details=lambda state, data: publish(args.status,state,data)))
+                          details=lambda state, data: publish(args.status,state,data),
+                          replay_directory=args.config_dir / "fpp-plugin-donate-private"))
 
 
 if __name__ == '__main__':
