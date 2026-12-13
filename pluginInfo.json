@@ -17,13 +17,13 @@
         }
     ],
     "privacy": {
-        "summary": "Initial foundation only. Future versions will connect to the configured FPP Donate server.",
+        "summary": "Configuration and local credential storage foundation. No outbound requests in this release.",
         "sends": [],
         "collects": [],
         "sensors": [],
         "remoteAccess": "none",
         "systemChanges": [
-            "Creates persistent plugin configuration"
+            "Creates persistent plugin configuration and private storage"
         ],
         "closedCode": false,
         "other": "none"
