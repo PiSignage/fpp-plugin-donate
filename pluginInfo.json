@@ -1,0 +1,31 @@
+{
+    "repoName": "fpp-plugin-donate",
+    "name": "FPP Donate",
+    "author": "Michael Jones",
+    "description": "Connect Falcon Player to the FPP Donate fundraising platform.",
+    "homeURL": "https://github.com/PiSignage/fpp-plugin-donate",
+    "srcURL": "https://github.com/PiSignage/fpp-plugin-donate.git",
+    "bugURL": "https://github.com/PiSignage/fpp-plugin-donate/issues",
+    "releaseNotesStyle": "gitHistory",
+    "allowUpdates": 1,
+    "versions": [
+        {
+            "minFPPVersion": "10.2",
+            "maxFPPVersion": "0",
+            "branch": "main",
+            "sha": ""
+        }
+    ],
+    "privacy": {
+        "summary": "Initial foundation only. Future versions will connect to the configured FPP Donate server.",
+        "sends": [],
+        "collects": [],
+        "sensors": [],
+        "remoteAccess": "none",
+        "systemChanges": [
+            "Creates persistent plugin configuration"
+        ],
+        "closedCode": false,
+        "other": "none"
+    }
+}
