@@ -1,0 +1,27 @@
+[Unit]
+Description=FPP Donate controller lifecycle
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=fpp
+Group=fpp
+ExecStart=/usr/bin/python3 -B /opt/fpp-donate-service/service.py --config-dir @CONFIGDIR@
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+RuntimeDirectory=fpp-donate
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=@CONFIGDIR@/fpp-plugin-donate-private
+StandardOutput=journal
+StandardError=journal
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=20
+
+[Install]
+WantedBy=multi-user.target

@@ -17,7 +17,7 @@
         }
     ],
     "privacy": {
-        "summary": "On administrator request, pairs with the configured HTTPS FPP Donate server and verifies controller identity.",
+        "summary": "Pairs on administrator request and periodically verifies controller identity when enabled and paired.",
         "sends": [
             "Pairing code",
             "Controller bearer token"
@@ -29,7 +29,8 @@
         "sensors": [],
         "remoteAccess": "none",
         "systemChanges": [
-            "Creates persistent plugin configuration and private storage"
+            "Creates persistent plugin configuration and private storage",
+            "Installs an unprivileged systemd background service"
         ],
         "closedCode": false,
         "other": "none"
