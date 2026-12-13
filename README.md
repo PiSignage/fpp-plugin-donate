@@ -3,5 +3,8 @@ FPP 10.2 development plugin. Install/update via FPP Plugin Manager. Content Setu
 
 Service: fpp-donate.service, runs as fpp. Root installation required. Status: systemctl status fpp-donate; logs: journalctl -u fpp-donate. Journal retention follows system policy; transition logging is rate limited. Refresh admin page for status. Run python3 tests/lifecycle.py. Uninstall preserves credentials.
 
-## v0.6.0
+## v0.7.0
 Receive-only WSS connection, same hostname as paired HTTPS origin. Requires python3-venv and PyPI access during installation. Local plaintext WS is intentionally unsupported. No donation events processed. Authentication rechecked every 60 seconds; local settings polled every 2 seconds.
+
+## v0.7.0
+Requires credential-scoped channel discovery on Laravel. Live status polls the existing administration page; no new public status endpoint. Retry count resets when configuration changes or daemon restarts. No application events are processed.

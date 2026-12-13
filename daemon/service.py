@@ -24,7 +24,9 @@ def read(path):
         s = os.fstat(f.fileno())
         if not stat.S_ISREG(s.st_mode) or stat.S_IMODE(s.st_mode) != 0o600:
             raise ValueError('unsafe file')
-        data = json.loads(f.read(65537))
+        raw = f.read(65537)
+        if len(raw)>65536: raise ValueError('oversized file')
+        data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError('invalid object')
         return data
@@ -125,11 +127,11 @@ class Lifecycle:
         return self.state
 
 
-def publish(path, state):
+def publish(path, state, details=None):
     fd, name = tempfile.mkstemp(prefix='.status-', dir=path.parent)
     try:
         with os.fdopen(fd, 'w') as f:
-            json.dump({'state': state, 'updated_at': int(time.time())}, f)
+            json.dump({'state': state, 'updated_at': int(time.time()), **(details or {})}, f)
         os.replace(name, path)
     finally:
         if os.path.exists(name):
@@ -150,7 +152,8 @@ def main():
     from reverb_client import supervise
     logging.getLogger('websockets').setLevel(logging.CRITICAL)
     asyncio.run(supervise(lambda: snapshot(args.config_dir),
-                          lambda state: publish(args.status, state), stop, verify))
+                          lambda state: publish(args.status, state), stop, verify,
+                          details=lambda state, data: publish(args.status,state,data)))
 
 
 if __name__ == '__main__':

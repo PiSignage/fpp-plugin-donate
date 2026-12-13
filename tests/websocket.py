@@ -7,7 +7,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'daemon'))
 import reverb_client as r
 I=('https://example.org','12345678-1234-1234-1234-123456789abc','a'*64)
-C='private-fpp.controller.'+I[1]
+C='private-fpp.controller.'+I[1]+'.'+r.hmac.new(r.hashlib.sha256(I[2].encode()).hexdigest().encode(), ('fpp-channel-v1:'+I[1]).encode(),r.hashlib.sha256).hexdigest()
 D=dict(host='example.org',port=443,scheme='wss',key='key',controller_uuid=I[1],channel=C,auth_path=r.AUTH_PATH)
 class Settings(unittest.TestCase):
     def test_valid(self): self.assertTrue(r.settings(I,D)[0].startswith('wss://example.org:443/'))
@@ -38,4 +38,30 @@ class Session(unittest.IsolatedAsyncioTestCase):
         await self.run_frames([{'event':'pusher:connection_established','data':{'socket_id':'1.2'}}],auth='wrong',error=r.Invalid)
     async def test_rejected(self):
         with self.assertRaises(r.Rejected): await r.session(I,lambda _:None,lambda _:'rejected')
+class Supervisor(unittest.IsolatedAsyncioTestCase):
+    async def test_disable_cancels_session_and_clears_metrics(self):
+        current=[('ready',I)]; stop=asyncio.Event(); started=asyncio.Event(); cancelled=asyncio.Event(); records=[]
+        async def fake(identity,state,verify,metric):
+            metric('authenticated'); state('subscribed'); started.set()
+            try: await asyncio.Future()
+            finally: cancelled.set()
+        with patch.object(r,'reconnect',fake):
+            task=asyncio.create_task(r.supervise(lambda:current[0],lambda _:None,stop,lambda _: 'verified',details=lambda state,data:records.append((state,data)),interval=.01))
+            try:
+                await asyncio.wait_for(started.wait(),1)
+                await asyncio.sleep(.03)
+                current[0]=('disabled',None)
+                await asyncio.wait_for(cancelled.wait(),1)
+                await asyncio.sleep(.03)
+                self.assertTrue(any(state=='subscribed' and data['connected_at'] for state,data in records))
+                self.assertEqual(records[-1],('disabled',dict(connected_at=None,last_authentication=None,reconnections=0)))
+            finally:
+                stop.set(); await asyncio.wait_for(task,1)
+        self.assertEqual(records[-1][0],'stopped')
+    async def test_bounded_timeout(self):
+        async def pending(*args): await asyncio.Future()
+        with patch.object(r.asyncio,'to_thread',pending),patch.object(r.asyncio,'wait_for',wraps=asyncio.wait_for) as wait:
+            task=asyncio.create_task(r.bounded(lambda:None)); await asyncio.sleep(0); task.cancel()
+            with self.assertRaises(asyncio.CancelledError): await task
+            self.assertEqual(wait.call_args.kwargs['timeout'],12)
 if __name__=='__main__': unittest.main()

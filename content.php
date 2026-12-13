@@ -49,21 +49,23 @@ if (isset($donateStore)) {
 }
 
 $donateService = 'Unavailable or stopped';
+$donateDetails = [];
 try {
     $statusPath='/run/fpp-donate/status.json';
     if (!is_link($statusPath) && is_file($statusPath) && filesize($statusPath)<=1024) {
         $status=json_decode((string)file_get_contents($statusPath),true);
         $labels=['connecting'=>'Connecting to Reverb','subscribed'=>'WebSocket subscribed','starting'=>'Starting','disabled'=>'Idle — plugin disabled','unpaired'=>'Idle — not paired','storage_error'=>'Storage error','verified'=>'API authentication verified','rejected'=>'Authentication rejected','unavailable'=>'Server unavailable — retrying','invalid_response'=>'Invalid server response','stopped'=>'Stopped'];
-        if (is_array($status) && is_int($status['updated_at']??null) && abs(time()-$status['updated_at'])<=30 && is_string($status['state']??null)) $donateService=$labels[$status['state']]??'Unknown';
+        if (is_array($status) && is_int($status['updated_at']??null) && abs(time()-$status['updated_at'])<=30 && is_string($status['state']??null)) { $donateService=$labels[$status['state']]??'Unknown'; $donateDetails=$status; }
     }
 } catch (\Throwable $e) {}
 $donateEscape=static fn($v)=>htmlspecialchars($v,ENT_QUOTES,'UTF-8');
 ?>
 <div class="container-fluid">
-<div class="d-flex justify-content-between align-items-center mb-3"><h2>FPP Donate <small class="text-muted">0.6.0</small></h2><a class="btn btn-outline-secondary" href="https://github.com/PiSignage/fpp-plugin-donate" target="_blank" rel="noopener noreferrer">GitHub Repository</a></div>
+<div class="d-flex justify-content-between align-items-center mb-3"><h2>FPP Donate <small class="text-muted">0.7.0</small></h2><a class="btn btn-outline-secondary" href="https://github.com/PiSignage/fpp-plugin-donate" target="_blank" rel="noopener noreferrer">GitHub Repository</a></div>
 <?php if ($donateError): ?><div class="alert alert-danger"><?= $donateEscape($donateError) ?></div><?php endif; ?>
 <?php if ($donateSaved): ?><div class="alert alert-success"><?= $donateEscape($donateSaved) ?></div><?php endif; ?>
-<div class="card mb-3"><div class="card-header">Connection Status</div><div class="card-body"><p><strong>Plugin:</strong> <?= !$donateConfig?'Unavailable':($donateConfig['enabled']?'Enabled':'Disabled') ?></p><p><strong>Controller:</strong> <?= $donateCorrupt?'Credential recovery required':($donatePaired?($donateVerified?'Paired — verified in this request':'Credentials stored (not verified in this request)'):'Not paired') ?></p><p class="mb-0"><strong>Connection:</strong> <?= $donateEscape($donateService) ?> <small class="text-muted">(refresh page)</small></p></div></div>
+<div id="donateLiveStatus" class="card mb-3"><div class="card-header">Connection Status</div><div class="card-body"><p><strong>Plugin:</strong> <?= !$donateConfig?'Unavailable':($donateConfig['enabled']?'Enabled':'Disabled') ?></p><p><strong>Controller:</strong> <?= $donateCorrupt?'Credential recovery required':($donatePaired?($donateVerified?'Paired — verified in this request':'Credentials stored (not verified in this request)'):'Not paired') ?></p><p class="mb-0"><strong>Connection:</strong> <?= $donateEscape($donateService) ?> </p><p><strong>Connection uptime:</strong> <?= is_int($donateDetails['connected_at']??null)?gmdate('H:i:s',max(0,time()-$donateDetails['connected_at'])):'—' ?></p><p><strong>Last authentication:</strong> <?= is_int($donateDetails['last_authentication']??null)?max(0,time()-$donateDetails['last_authentication']).' seconds ago':'—' ?></p><p><strong>Automatic retries:</strong> <?= is_int($donateDetails['reconnections']??null)?$donateDetails['reconnections']:'—' ?></p><small class="text-muted">Updates every 5 seconds</small></div></div>
+<script>(()=>{async function refresh(){try{const r=await fetch(location.href,{method:'GET',cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error();const d=new DOMParser().parseFromString(await r.text(),'text/html');const n=d.getElementById('donateLiveStatus');if(!n)throw Error();document.getElementById('donateLiveStatus').replaceChildren(...n.childNodes);}catch(e){const el=document.getElementById('donateLiveStatus');el.textContent='Live status unavailable — retrying';}finally{setTimeout(refresh,5000);}}setTimeout(refresh,5000);})();</script>
 <?php if ($donateConfig && $donateCsrf && !$donateCorrupt): ?>
 <form method="post"><input type="hidden" name="donate_csrf" value="<?= $donateEscape($donateCsrf) ?>">
 <div class="card mb-3"><div class="card-header">General Settings</div><div class="card-body">
