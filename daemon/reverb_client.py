@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import re
+import random
 import ssl
 import time
 import uuid
@@ -13,6 +14,8 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import connect
 
 LOG = logging.getLogger(__name__)
+PLUGIN_VERSION = '0.10.0'
+HEARTBEAT_PATH = '/api/fpp/controller/heartbeat'
 AUTH_PATH = '/api/fpp/websocket/authorize'
 
 class Rejected(Exception): pass
@@ -49,7 +52,7 @@ def settings(identity, data):
         data.get('scheme')!='wss' or not isinstance(key,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',key) or
         data.get('controller_uuid')!=identity[1] or channel!=expected or data.get('auth_path')!=AUTH_PATH):
         raise Invalid()
-    return f'wss://{host}:{port}/app/{key}?protocol=7&client=fpp-donate&version=0.9.0', key, channel
+    return f'wss://{host}:{port}/app/{key}?protocol=7&client=fpp-donate&version={PLUGIN_VERSION}', key, channel
 
 def accept_test(identity, channel, data, seen, now):
     if not isinstance(data,dict) or set(data)!= {'event_id','controller_uuid','issued_at','expires_at','test','signature'}: return False
@@ -74,7 +77,27 @@ class NoRedirectConnect(connect):
 async def bounded(fn, *args):
     return await asyncio.wait_for(asyncio.to_thread(fn, *args), timeout=12)
 
-async def session(identity, state, verify, metric=lambda _: None, seen=None):
+async def heartbeat(identity, channel, subscribed, retries):
+    """One serial reporter per connection attempt; never logs credentials or channel."""
+    while True:
+        ready = subscribed.is_set()
+        body = {'state': 'subscribed' if ready else 'connecting',
+                'plugin_version': PLUGIN_VERSION, 'reconnections': min(retries(), 2147483647)}
+        if ready: body['channel'] = channel
+        try:
+            response = await bounded(request, identity, HEARTBEAT_PATH, body)
+            if response.get('accepted') is not True: raise Invalid()
+        except Rejected:
+            raise
+        except Exception:
+            LOG.debug('Controller heartbeat unavailable; will retry')
+        if ready:
+            await asyncio.sleep(random.uniform(55, 65))
+        else:
+            try: await asyncio.wait_for(subscribed.wait(), timeout=random.uniform(55, 65))
+            except TimeoutError: pass
+
+async def session(identity, state, verify, metric=lambda _: None, seen=None, retries=None):
     if seen is None: seen={}
     state('connecting')
     result = await bounded(verify, identity)
@@ -82,60 +105,76 @@ async def session(identity, state, verify, metric=lambda _: None, seen=None):
     if result!='verified': raise ConnectionError()
     metric('authenticated')
     url,key,channel = settings(identity, await bounded(request, identity, '/api/fpp/websocket'))
-    async with NoRedirectConnect(url, ssl=ssl.create_default_context(), proxy=None, open_timeout=10,
-                                 close_timeout=2, ping_interval=20,ping_timeout=20,max_size=65536,max_queue=8) as ws:
-        loop=asyncio.get_running_loop()
-        phase='handshake'; deadline=loop.time()+15; next_verify=loop.time()+60
-        pong_deadline=None; last_rx=loop.time()
-        while True:
-            now=loop.time()
-            if phase!='subscribed' and now>=deadline: raise ConnectionError()
-            if pong_deadline is not None and now>=pong_deadline: raise ConnectionError()
-            if now>=next_verify:
-                result=await bounded(verify,identity)
-                if result=='rejected': raise Rejected()
-                if result!='verified': raise ConnectionError()
-                fresh=settings(identity,await bounded(request,identity,'/api/fpp/websocket'))
-                if fresh!=(url,key,channel): raise ConnectionError()
-                metric('authenticated')
-                next_verify=loop.time()+60
-            try: raw=await asyncio.wait_for(ws.recv(),timeout=1)
-            except TimeoutError:
-                if phase=='subscribed' and pong_deadline is None and loop.time()-last_rx>=30:
-                    await ws.send(json.dumps({'event':'pusher:ping','data':{}})); pong_deadline=loop.time()+10
-                continue
-            last_rx=loop.time()
-            msg=json.loads(raw)
-            if not isinstance(msg,dict): raise Invalid()
-            event=msg.get('event'); data=msg.get('data',{})
-            if isinstance(data,str): data=json.loads(data) if data else {}
-            if event=='pusher:connection_established':
-                if phase!='handshake' or not isinstance(data,dict): raise Invalid()
-                socket=data.get('socket_id')
-                if not isinstance(socket,str) or not re.fullmatch(r'[0-9]{1,20}\.[0-9]{1,20}',socket): raise Invalid()
-                auth=(await bounded(request,identity,AUTH_PATH,{'socket_id':socket,'channel_name':channel})).get('auth')
-                if not isinstance(auth,str) or not re.fullmatch(re.escape(key)+r':[a-f0-9]{64}',auth): raise Invalid()
-                await ws.send(json.dumps({'event':'pusher:subscribe','data':{'channel':channel,'auth':auth}}))
-                phase='subscription'; deadline=loop.time()+15
-            elif event=='pusher_internal:subscription_succeeded':
-                if phase!='subscription' or msg.get('channel')!=channel: raise Invalid()
-                phase='subscribed'; state('subscribed')
-            elif event=='pusher:ping': await ws.send(json.dumps({'event':'pusher:pong','data':{}}))
-            elif event=='pusher:pong': pong_deadline=None
-            elif event=='pusher:error': raise ConnectionError()
-            elif event=='fpp.synthetic.test' and phase=='subscribed' and msg.get('channel')==channel:
-                try:
-                    accepted = accept_test(identity,channel,data,seen,int(time.time()))
-                except (OSError, ValueError, TypeError):
-                    LOG.warning('Replay storage unavailable; synthetic event rejected')
-                    raise ConnectionError() from None
-                if accepted:
-                    LOG.info('Synthetic test event received: %s',data['event_id'])
-                    metric('test_received')
-            # All other application events ignored.
+    subscribed = asyncio.Event()
+    async def receive():
+        async with NoRedirectConnect(url, ssl=ssl.create_default_context(), proxy=None, open_timeout=10,
+                                     close_timeout=2, ping_interval=20,ping_timeout=20,max_size=65536,max_queue=8) as ws:
+            loop=asyncio.get_running_loop()
+            phase='handshake'; deadline=loop.time()+15; next_verify=loop.time()+60
+            pong_deadline=None; last_rx=loop.time()
+            while True:
+                now=loop.time()
+                if phase!='subscribed' and now>=deadline: raise ConnectionError()
+                if pong_deadline is not None and now>=pong_deadline: raise ConnectionError()
+                if now>=next_verify:
+                    result=await bounded(verify,identity)
+                    if result=='rejected': raise Rejected()
+                    if result!='verified': raise ConnectionError()
+                    fresh=settings(identity,await bounded(request,identity,'/api/fpp/websocket'))
+                    if fresh!=(url,key,channel): raise ConnectionError()
+                    metric('authenticated')
+                    next_verify=loop.time()+60
+                try: raw=await asyncio.wait_for(ws.recv(),timeout=1)
+                except TimeoutError:
+                    if phase=='subscribed' and pong_deadline is None and loop.time()-last_rx>=30:
+                        await ws.send(json.dumps({'event':'pusher:ping','data':{}})); pong_deadline=loop.time()+10
+                    continue
+                last_rx=loop.time()
+                msg=json.loads(raw)
+                if not isinstance(msg,dict): raise Invalid()
+                event=msg.get('event'); data=msg.get('data',{})
+                if isinstance(data,str): data=json.loads(data) if data else {}
+                if event=='pusher:connection_established':
+                    if phase!='handshake' or not isinstance(data,dict): raise Invalid()
+                    socket=data.get('socket_id')
+                    if not isinstance(socket,str) or not re.fullmatch(r'[0-9]{1,20}\.[0-9]{1,20}',socket): raise Invalid()
+                    auth=(await bounded(request,identity,AUTH_PATH,{'socket_id':socket,'channel_name':channel})).get('auth')
+                    if not isinstance(auth,str) or not re.fullmatch(re.escape(key)+r':[a-f0-9]{64}',auth): raise Invalid()
+                    await ws.send(json.dumps({'event':'pusher:subscribe','data':{'channel':channel,'auth':auth}}))
+                    phase='subscription'; deadline=loop.time()+15
+                elif event=='pusher_internal:subscription_succeeded':
+                    if phase!='subscription' or msg.get('channel')!=channel: raise Invalid()
+                    phase='subscribed'; state('subscribed'); subscribed.set()
+                elif event=='pusher:ping': await ws.send(json.dumps({'event':'pusher:pong','data':{}}))
+                elif event=='pusher:pong': pong_deadline=None
+                elif event=='pusher:error': raise ConnectionError()
+                elif event=='fpp.synthetic.test' and phase=='subscribed' and msg.get('channel')==channel:
+                    try:
+                        accepted = accept_test(identity,channel,data,seen,int(time.time()))
+                    except (OSError, ValueError, TypeError):
+                        LOG.warning('Replay storage unavailable; synthetic event rejected')
+                        raise ConnectionError() from None
+                    if accepted:
+                        LOG.info('Synthetic test event received: %s',data['event_id'])
+                        metric('test_received')
+                # All other application events ignored.
+    if retries is None:
+        await receive()
+        return
+    receiver = asyncio.create_task(receive())
+    reporter = asyncio.create_task(heartbeat(identity, channel, subscribed, retries))
+    try:
+        done, _ = await asyncio.wait((receiver, reporter), return_when=asyncio.FIRST_COMPLETED)
+        # Prioritize authentication rejection if both tasks finish together.
+        if reporter in done: await reporter
+        if receiver in done: await receiver
+    finally:
+        for task in (receiver, reporter): task.cancel()
+        await asyncio.gather(receiver, reporter, return_exceptions=True)
 
 async def reconnect(identity,state,verify,metric=lambda _: None, ledger=None):
     delay=5
+    retries=0
     seen=ledger if ledger is not None else {}
     while True:
         subscribed_at=None
@@ -143,12 +182,12 @@ async def reconnect(identity,state,verify,metric=lambda _: None, ledger=None):
             nonlocal subscribed_at
             if value=='subscribed': subscribed_at=asyncio.get_running_loop().time()
             state(value)
-        try: await session(identity,update,verify,metric,seen)
-        except Rejected: state('rejected'); await asyncio.sleep(60); metric('retry'); continue
+        try: await session(identity,update,verify,metric,seen,lambda: retries)
+        except Rejected: state('rejected'); await asyncio.sleep(60); retries+=1; metric('retry'); continue
         except (Invalid,ValueError,TypeError): state('invalid_response')
         except Exception: state('unavailable')
         if subscribed_at is not None and asyncio.get_running_loop().time()-subscribed_at>=60: delay=5
-        await asyncio.sleep(delay); metric('retry'); delay=min(delay*2,60)
+        await asyncio.sleep(delay); retries+=1; metric('retry'); delay=min(delay*2,60)
 
 async def supervise(load,publish,stop,verify,details=None,interval=2,replay_directory=None):
     previous=None; task=None; current_state='starting'; last=None

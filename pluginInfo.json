@@ -17,11 +17,12 @@
         }
     ],
     "privacy": {
-        "summary": "Pairs on administrator request and maintains an authenticated receive-only WebSocket when enabled and paired.",
+        "summary": "Pairs on administrator request and maintains an authenticated receive-only WebSocket and reports operational heartbeats when enabled and paired.",
         "sends": [
             "Pairing code",
             "Controller bearer token",
-            "Socket ID and controller channel"
+            "Socket ID and controller channel",
+            "Daemon connection state, plugin version and reconnection count"
         ],
         "collects": [
             "Controller UUID and authentication token",
