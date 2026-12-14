@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import connect
 
 LOG = logging.getLogger(__name__)
-PLUGIN_VERSION = '0.10.0'
+PLUGIN_VERSION = '0.11.0'
 HEARTBEAT_PATH = '/api/fpp/controller/heartbeat'
 AUTH_PATH = '/api/fpp/websocket/authorize'
 
@@ -66,6 +66,29 @@ def accept_test(identity, channel, data, seen, now):
         return seen.claim(event_id, expires, now)
     for key in list(seen):
         if seen[key]<=now: del seen[key]
+    if event_id in seen or len(seen)>=4096: return False
+    seen[event_id]=expires
+    return True
+
+def accept_donation(identity, channel, data, seen, now):
+    fields = ('event_id','delivery_id','controller_uuid','organization_uuid','donation_uuid','station_uuid',
+              'issued_at','expires_at','amount_minor','currency','provider','demo')
+    if not isinstance(data, dict) or set(data) != set(fields) | {'signature'}: return False
+    for field in fields[:6]:
+        if not isinstance(data[field], str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', data[field]): return False
+    issued, expires, amount = (data[k] for k in fields[6:9])
+    if data['controller_uuid'] != identity[1] or any(type(v) is not int for v in (issued,expires,amount)): return False
+    if expires-issued != 30 or not issued-5 <= now < expires or not 1 <= amount <= 4294967295: return False
+    if not isinstance(data['currency'],str) or not re.fullmatch(r'[A-Z]{3}',data['currency']): return False
+    if data['provider'] != 'demo' or data['demo'] is not True: return False
+    message = ':'.join(['fpp-donation-v1',channel]+[str(data[k]) if k != 'demo' else '1' for k in fields])
+    expected = hmac.new(hashlib.sha256(identity[2].encode()).hexdigest().encode(),message.encode(),hashlib.sha256).hexdigest()
+    signature = data['signature']
+    if not isinstance(signature,str) or not re.fullmatch(r'[a-f0-9]{64}',signature) or not hmac.compare_digest(signature,expected): return False
+    event_id = data['delivery_id']
+    if hasattr(seen,'claim'): return seen.claim(event_id,expires,now)
+    for key in list(seen):
+        if seen[key] <= now: del seen[key]
     if event_id in seen or len(seen)>=4096: return False
     seen[event_id]=expires
     return True
@@ -157,6 +180,14 @@ async def session(identity, state, verify, metric=lambda _: None, seen=None, ret
                     if accepted:
                         LOG.info('Synthetic test event received: %s',data['event_id'])
                         metric('test_received')
+                elif event=='donation.completed' and phase=='subscribed' and msg.get('channel')==channel:
+                    try:
+                        accepted = accept_donation(identity,channel,data,seen,int(time.time()))
+                    except (OSError, ValueError, TypeError):
+                        LOG.warning('Replay storage unavailable; donation event rejected')
+                        raise ConnectionError() from None
+                    if accepted:
+                        LOG.info('Demo donation event received: %s',data['delivery_id'])
                 # All other application events ignored.
     if retries is None:
         await receive()
