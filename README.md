@@ -66,3 +66,24 @@ node tests/action_payload.js # optional on a development machine
 ```
 
 The local POST route is documented in FPP's source (src/fpp.cpp) and its OpenAPI explorer (Help → REST API).
+
+## Stage 13.7.7+8 — Central execution reporting
+
+Deploy the matching Laravel migration and authenticated POST endpoint (/api/fpp/donations/execution) before upgrading the FPP controller.
+
+- A new, signed and replay-protected demo donation reserves its local action attempt and report metadata in the same atomic private journal write, before any FPP command is sent. A bounded background worker reports the reservation or final outcome independently of receipt acknowledgements.
+- Only report transmissions are retried. The local command is never retried. Reports are accepted for 24 hours after the original 30-second event expiry; a report never extends the validity of the command.
+- Temporary failures retain the queued result across process restart. Laravel acknowledgements are idempotent. An acknowledgement of an earlier attempt state cannot discard a newer result. Rejected reports (HTTP 403, 409, 422) are not endlessly retried.
+- Reports are bound to the original event, delivery, controller, channel and credential scope. Re-pairing does not send old reports using a different token.
+- Local journal capacity remains 256 attempts. Eligible old entries can be evicted; unreported results for the current pairing are retained until the report deadline, so a full outbox can safely prevent additional actions rather than discard pending results.
+- Older DE history remains readable, but those records are not backfilled because they lack report metadata. Dry runs and unmatched donations do not create action attempts or reports. The local page shows report status. Laravel's Recent donation deliveries displays action outcome and report time separately from receipt status.
+- A successful HTTP command response is not confirmation of playback, and an incomplete/unknown attempt is never rerun.
+
+Manual service update after pulling:
+
+```sh
+sudo install -m 644 daemon/reverb_client.py daemon/action_executor.py daemon/execution_journal.py /opt/fpp-donate-service/
+sudo systemctl restart fpp-donate.service
+```
+
+No new dependencies. Run `php tests/execution_reporting.php` and `/opt/fpp-donate-service/venv/bin/python -B tests/execution_reporting.py` in addition to previous tests.

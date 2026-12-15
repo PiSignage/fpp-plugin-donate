@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import action_matcher as matcher
-from execution_journal import ExecutionJournal
+from execution_journal import ExecutionJournal, scope_for
 from service import snapshot
 
 LOG=logging.getLogger(__name__)
@@ -58,7 +58,7 @@ async def send_command(action,expires_at,still_enabled):
         if writer is not None:
             writer.close()
 
-async def process_donation(directory,event,identity):
+async def process_donation(directory,event,identity,channel=None):
     """Only called by the receiver after signature/assigned-controller/replay checks."""
     delivery=event['delivery_id']
     # Stage BC semantics and configuration migration preserve existing dry-run behavior.
@@ -83,7 +83,9 @@ async def process_donation(directory,event,identity):
     journal=ExecutionJournal(directory)
     # Do not start if durable storage is unavailable. Replay receipt remains independent.
     try:
-        reserved=journal.reserve(event,action,now)
+        report=None if channel is None else {'scope':scope_for(identity),'event_id':event['event_id'],'channel':channel,
+                                               'ack_state':None,'ack_result':None}
+        reserved=journal.reserve(event,action,now,report)
     except (OSError,ValueError,TypeError,KeyError,RecursionError):
         LOG.warning('Donation action journal unavailable; execution skipped (%s)',delivery)
         return

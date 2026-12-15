@@ -12,7 +12,7 @@ final class ActionHistory {
         $raw=file_get_contents($path,false,null,0,262145);
         if (!is_string($raw)||strlen($raw)>262144) throw new \RuntimeException('Invalid execution journal size.');
         $data=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
-        if (!is_array($data)||count($data)!==3||($data['version']??null)!==1||!is_int($data['high_water']??null)||$data['high_water']<0||
+        if (!is_array($data)||count($data)!==(array_key_exists('reports',$data)?4:3)||array_diff(array_keys($data),['version','high_water','entries','reports'])||($data['version']??null)!==1||!is_int($data['high_water']??null)||$data['high_water']<0||
             !is_array($data['entries']??null)||!array_is_list($data['entries'])||count($data['entries'])>256)
             throw new \RuntimeException('Invalid execution journal.');
         $keys=['delivery_id','controller_uuid','donation_uuid','action_id','command','started_at','expires_at','finished_at','state','http_status'];
@@ -43,6 +43,26 @@ final class ActionHistory {
             };
             if (!$valid) throw new \RuntimeException('Invalid HTTP result.');
         }
+        // Backwards-compatible: old DE attempts have no reporting metadata.
+        $reports=array_key_exists('reports',$data)?$data['reports']:[];
+        if (!is_array($reports)||count($reports)>256) throw new \RuntimeException('Invalid report outbox.');
+        $states=[];
+        foreach ($data['entries'] as &$r) {
+            $id=$r['delivery_id'];
+            if (!array_key_exists($id,$reports)) continue;
+            $meta=$reports[$id];
+            if (!is_array($meta)||count($meta)!==5||array_diff(['scope','event_id','channel','ack_state','ack_result'],array_keys($meta))||
+                !is_string($meta['scope'])||!preg_match('/\A[a-f0-9]{64}\z/',$meta['scope'])||
+                !is_string($meta['event_id'])||!preg_match('/\A[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\z/',$meta['event_id'])||
+                !is_string($meta['channel'])||!preg_match('/\A'.preg_quote('private-fpp.controller.'.$r['controller_uuid'].'.','/').'[a-f0-9]{32}\.[a-f0-9]{64}\z/',$meta['channel'])||
+                ($meta['ack_state']===null ? $meta['ack_result']!==null : (!in_array($meta['ack_state'],['attempting',$r['state']],true)||!in_array($meta['ack_result'],['accepted','rejected'],true))))
+                throw new \RuntimeException('Invalid report metadata.');
+            $states[$id]=true;
+            // Never expose the channel, credential fingerprint, or other report metadata.
+            $r['report_status']=$meta['ack_state']===$r['state']?$meta['ack_result']:(time()>=$r['expires_at']+86400?'expired':'pending');
+        }
+        unset($r);
+        if (count($states)!==count($reports)) throw new \RuntimeException('Orphaned report metadata.');
         return array_slice(array_reverse($data['entries']),0,20);
     }
 }

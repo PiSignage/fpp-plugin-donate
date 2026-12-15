@@ -17,10 +17,12 @@ LOG = logging.getLogger(__name__)
 PLUGIN_VERSION = '0.13.0'
 HEARTBEAT_PATH = '/api/fpp/controller/heartbeat'
 RECEIPT_PATH = '/api/fpp/donations/receipt'
+EXECUTION_PATH = '/api/fpp/donations/execution'
 AUTH_PATH = '/api/fpp/websocket/authorize'
 
 class Rejected(Exception): pass
 class Invalid(Exception): pass
+class ReportRejected(Exception): pass
 
 def request(identity, path, body=None):
     server, _, token = identity
@@ -31,6 +33,7 @@ def request(identity, path, body=None):
                      {'Authorization': 'Bearer '+token, 'Accept':'application/json', 'Content-Type':'application/json'})
         r = conn.getresponse()
         if path == RECEIPT_PATH and r.status in (403,409,422): raise Invalid()
+        if path == EXECUTION_PATH and r.status in (403,409,422): raise ReportRejected()
         if r.status in (401,403): raise Rejected()
         if r.status != 200: raise ConnectionError()
         raw = r.read(65537)
@@ -215,7 +218,7 @@ async def session(identity, state, verify, metric=lambda _: None, seen=None, ret
                             # Read local settings only after a newly accepted donation.
                             try:
                                 from action_executor import process_donation
-                                await process_donation(seen.directory, data, identity)
+                                await process_donation(seen.directory, data, identity, channel)
                             except Exception:
                                 LOG.warning('Donation action match unavailable; receipt preserved')
                         elif len(pending) < 4096:
@@ -250,16 +253,49 @@ async def durable_receipts(identity, ledger):
             LOG.warning('Donation receipt storage unavailable; will retry')
             await asyncio.sleep(5)
 
+async def execution_reports(identity,journal,scope):
+    """Retry delivery of results only; this worker has no local command transport."""
+    delay=5
+    while True:
+        try:
+            pending=journal.pending_reports(scope,int(time.time()))
+            for body in pending:
+                # Do not submit an expired or changed snapshot selected before a long network stall.
+                fresh=journal.pending_reports(scope,int(time.time()))
+                if body not in fresh:
+                    continue
+                try:
+                    result=await bounded(request,identity,EXECUTION_PATH,body)
+                    if result.get('accepted') is not True:
+                        raise Invalid()
+                except ReportRejected:
+                    journal.acknowledge_report(scope,body['delivery_id'],body['state'],False)
+                    LOG.warning('Donation action report rejected: %s (%s)',body['delivery_id'],body['state'])
+                else:
+                    journal.acknowledge_report(scope,body['delivery_id'],body['state'],True)
+                    LOG.info('Donation action report acknowledged: %s (%s)',body['delivery_id'],body['state'])
+            delay=5
+            await asyncio.sleep(3)
+        except Rejected:
+            await asyncio.sleep(60)
+        except (OSError,ValueError,TypeError,KeyError,RecursionError,TimeoutError,Invalid,http.client.HTTPException):
+            LOG.debug('Donation action report unavailable; will retry')
+            await asyncio.sleep(delay)
+            delay=min(delay*2,60)
+
 async def reconnect(identity,state,verify,metric=lambda _: None, ledger=None):
     if ledger is None:
         await reconnect_loop(identity,state,verify,metric,ledger)
         return
+    from execution_journal import ExecutionJournal
     worker = asyncio.create_task(durable_receipts(identity, ledger))
+    reporter = asyncio.create_task(execution_reports(identity,ExecutionJournal(ledger.directory),ledger.scope))
     try:
         await reconnect_loop(identity,state,verify,metric,ledger)
     finally:
         worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
+        reporter.cancel()
+        await asyncio.gather(worker,reporter,return_exceptions=True)
 
 async def reconnect_loop(identity,state,verify,metric=lambda _: None, ledger=None):
     delay=5
