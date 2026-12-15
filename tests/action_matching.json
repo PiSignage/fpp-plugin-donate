@@ -1,0 +1,185 @@
+{
+  "config": {
+    "schema_version": 1,
+    "enabled": true,
+    "demo_enabled": true,
+    "actions": [
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "Thank you",
+        "enabled": true,
+        "currency": "GBP",
+        "min_minor": 100,
+        "max_minor": 499,
+        "command": "Insert Playlist Immediate",
+        "args": [
+          "Thank You",
+          "0",
+          "0",
+          "false"
+        ],
+        "priority": 10
+      },
+      {
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "name": "Bigger donation",
+        "enabled": true,
+        "currency": "GBP",
+        "min_minor": 400,
+        "max_minor": 1000,
+        "command": "Insert Playlist Immediate",
+        "args": [
+          "Thank You",
+          "0",
+          "0",
+          "false"
+        ],
+        "priority": 20
+      },
+      {
+        "id": "cccccccccccccccccccccccccccccccc",
+        "name": "Tie",
+        "enabled": true,
+        "currency": "GBP",
+        "min_minor": 400,
+        "max_minor": null,
+        "command": "Trigger Command Preset",
+        "args": [
+          "Thank you"
+        ],
+        "priority": 20
+      },
+      {
+        "id": "dddddddddddddddddddddddddddddddd",
+        "name": "Disabled",
+        "enabled": false,
+        "currency": "GBP",
+        "min_minor": 1,
+        "max_minor": null,
+        "command": "Insert Playlist Immediate",
+        "args": [
+          "Thank You",
+          "0",
+          "0",
+          "false"
+        ],
+        "priority": 100
+      },
+      {
+        "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "name": "USD",
+        "enabled": true,
+        "currency": "USD",
+        "min_minor": 1,
+        "max_minor": null,
+        "command": "SLED - Trigger Donation",
+        "args": [],
+        "priority": 30
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "below minimum",
+      "amount": 99,
+      "currency": "GBP",
+      "demo": true,
+      "expected": null,
+      "changes": {}
+    },
+    {
+      "name": "inclusive minimum",
+      "amount": 100,
+      "currency": "GBP",
+      "demo": true,
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "changes": {}
+    },
+    {
+      "name": "below overlap",
+      "amount": 399,
+      "currency": "GBP",
+      "demo": true,
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "changes": {}
+    },
+    {
+      "name": "overlap uses priority and first tie",
+      "amount": 400,
+      "currency": "GBP",
+      "demo": true,
+      "expected": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "changes": {}
+    },
+    {
+      "name": "inclusive maximum",
+      "amount": 1000,
+      "currency": "GBP",
+      "demo": true,
+      "expected": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "changes": {}
+    },
+    {
+      "name": "unbounded maximum",
+      "amount": 1001,
+      "currency": "GBP",
+      "demo": true,
+      "expected": "cccccccccccccccccccccccccccccccc",
+      "changes": {}
+    },
+    {
+      "name": "maximum supported amount",
+      "amount": 4294967295,
+      "currency": "GBP",
+      "demo": true,
+      "expected": "cccccccccccccccccccccccccccccccc",
+      "changes": {}
+    },
+    {
+      "name": "currency isolation",
+      "amount": 500,
+      "currency": "EUR",
+      "demo": true,
+      "expected": null,
+      "changes": {}
+    },
+    {
+      "name": "USD match",
+      "amount": 1,
+      "currency": "USD",
+      "demo": true,
+      "expected": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "changes": {}
+    },
+    {
+      "name": "actions disabled",
+      "amount": 100,
+      "currency": "GBP",
+      "demo": true,
+      "expected": null,
+      "changes": {
+        "enabled": false
+      }
+    },
+    {
+      "name": "demo disabled",
+      "amount": 100,
+      "currency": "GBP",
+      "demo": true,
+      "expected": null,
+      "changes": {
+        "demo_enabled": false
+      }
+    },
+    {
+      "name": "non-demo preview",
+      "amount": 100,
+      "currency": "GBP",
+      "demo": false,
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "changes": {
+        "demo_enabled": false
+      }
+    }
+  ]
+}

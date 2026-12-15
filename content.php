@@ -4,12 +4,18 @@ require_once __DIR__.'/lib/Storage.php';
 use FppDonate\Storage;
 require_once __DIR__.'/lib/Api.php';
 use FppDonate\Api;
+require_once __DIR__.'/lib/ActionForm.php';
+use FppDonate\ActionForm;
+use FppDonate\ActionRules;
 $donateVerified = null;
 $donateError = $donateSaved = '';
 $donateConfig = null;
 $donatePaired = false;
 $donateCorrupt = false;
 $donateCsrf = '';
+$donateActions = $donateCatalog = $donateDraft = $donatePreview = null;
+$donatePreviewed = false;
+$donateRevision = null;
 try {
     $donateStore = new Storage($settings['configDirectory']);
     $donateCsrf = $donateStore->csrf();
@@ -33,6 +39,18 @@ try {
             if (!$credential) throw new \InvalidArgumentException('Pair the controller first.');
             $donateVerified=(new Api($donateStore->config()['server_url']))->verify($credential);
             $donateSaved='Controller authentication verified.';
+        } elseif ($action==='save_actions' || $action==='preview_actions') {
+            $draft=ActionForm::parse($_POST['actions_json']??null);
+            $revision=ActionForm::revision($_POST['actions_revision']??null);
+            if ($action==='save_actions') {
+                $donateStore->saveActions($draft,$revision);
+                $donateSaved='Donation actions saved. Preview and matching only — commands are not executed.';
+            } else {
+                $donatePreview=ActionForm::preview($draft,$_POST);
+                $donateDraft=$draft;
+                $donateRevision=$revision;
+                $donatePreviewed=true;
+            }
         } elseif ($action==='save') {
         $environment=$_POST['environment']??null;
         if (!in_array($environment,['hosted','custom'],true)) throw new \InvalidArgumentException('Select a server environment.');
@@ -45,6 +63,7 @@ try {
 } catch (\FppDonate\ApiException|\InvalidArgumentException $e) {$donateError=$e->getMessage();} catch (\Throwable $e) {$donateError='Storage unavailable. Check installation and permissions.';}
 try {if (isset($donateStore)) {$donateConfig=$donateStore->config();}} catch (\Throwable $e) {$donateConfig=null; $donateError='Storage unavailable. Check installation and permissions.';}
 if (isset($donateStore)) {
+    try {$donateActions=$donateStore->actions(); $donateCatalog=ActionRules::catalog();} catch (\Throwable $e) {}
     try {$donatePaired=$donateStore->credentials()!==null;} catch (\Throwable $e) {$donateCorrupt=true;}
 }
 
@@ -97,4 +116,6 @@ $donateEscape=static fn($v)=>htmlspecialchars($v,ENT_QUOTES,'UTF-8');
 <button type="submit" class="btn btn-outline-danger" name="donate_action" value="unpair"><?= $donateCorrupt?'Remove invalid credentials':'Unpair Controller' ?></button>
 </form>
 <?php endif; ?>
-<?php endif; ?></div></div></div>
+<?php endif; ?></div></div>
+<?php require __DIR__.'/lib/action_editor.php'; ?>
+</div>

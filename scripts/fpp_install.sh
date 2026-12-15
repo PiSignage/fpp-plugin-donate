@@ -41,6 +41,8 @@ python3 -m venv /opt/fpp-donate-service/venv
 /opt/fpp-donate-service/venv/bin/python -m pip install --disable-pip-version-check --no-deps 'websockets==15.0.1'
 install -m 644 "$PLUGIN_DIR/daemon/reverb_client.py" /opt/fpp-donate-service/reverb_client.py
 install -m 644 "$PLUGIN_DIR/daemon/replay.py" /opt/fpp-donate-service/replay.py
+install -m 644 "$PLUGIN_DIR/daemon/action_matcher.py" /opt/fpp-donate-service/action_matcher.py
+install -m 644 "$PLUGIN_DIR/lib/action_commands.json" /opt/fpp-donate-service/action_commands.json
 install -m 644 "$PLUGIN_DIR/daemon/service.py" /opt/fpp-donate-service/service.py
 sed "s|@CONFIGDIR@|$CONFIGDIR|g" "$PLUGIN_DIR/daemon/fpp-donate.service" > /etc/systemd/system/fpp-donate.service
 chmod 644 /etc/systemd/system/fpp-donate.service

@@ -1,0 +1,402 @@
+{
+  "Effect Start": {
+    "category": "Effects",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/effects",
+        "description": "Effect Name",
+        "name": "effect",
+        "optional": false,
+        "type": "string"
+      },
+      {
+        "description": "Start Channel",
+        "name": "startChannel",
+        "optional": false,
+        "type": "int"
+      },
+      {
+        "default": "true",
+        "description": "Loop Effect",
+        "name": "loop",
+        "optional": false,
+        "type": "bool"
+      },
+      {
+        "description": "Background",
+        "help": "Lets the effect keep running underneath a playlist, so it resumes when the playlist finishes rather than being cut off",
+        "name": "bg",
+        "optional": false,
+        "type": "bool"
+      },
+      {
+        "default": "false",
+        "description": "If Not Running",
+        "help": "Checks to see if this exact item is already running and prevents it from running again.",
+        "name": "ifNotRunning",
+        "optional": true,
+        "type": "bool"
+      },
+      {
+        "allowBlanks": true,
+        "contentListUrl": "api/models?simple=true",
+        "description": "Model",
+        "name": "Model",
+        "optional": false,
+        "type": "string"
+      }
+    ]
+  },
+  "Effect Stop": {
+    "category": "Effects",
+    "description": "Stop the specified effect.",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/effects",
+        "description": "Effect Name",
+        "name": "effect",
+        "optional": false,
+        "type": "string"
+      }
+    ]
+  },
+  "FSEQ Effect Start": {
+    "category": "Effects",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/sequence",
+        "description": "FSEQ Name",
+        "name": "effect",
+        "optional": false,
+        "type": "string"
+      },
+      {
+        "default": "true",
+        "description": "Loop Effect",
+        "name": "loop",
+        "optional": false,
+        "type": "bool"
+      },
+      {
+        "description": "Background",
+        "help": "Lets the effect keep running underneath a playlist, so it resumes when the playlist finishes rather than being cut off",
+        "name": "bg",
+        "optional": false,
+        "type": "bool"
+      },
+      {
+        "default": "false",
+        "description": "If Not Running",
+        "help": "Checks to see if this exact item is already running and prevents it from running again.",
+        "name": "ifNotRunning",
+        "optional": true,
+        "type": "bool"
+      },
+      {
+        "default": "false",
+        "description": "Restart If Running",
+        "help": "If this exact item is already running, restart it from the beginning in place instead of starting a second instance. Ignored if 'If Not Running' is also set.",
+        "name": "restartIfRunning",
+        "optional": true,
+        "type": "bool"
+      }
+    ]
+  },
+  "FSEQ Effect Stop": {
+    "category": "Effects",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/sequence",
+        "description": "FSEQ Name",
+        "name": "effect",
+        "optional": false,
+        "type": "string"
+      }
+    ]
+  },
+  "Insert Playlist After Current": {
+    "category": "Playlist",
+    "description": "After the current item of the currently running playlist is complete, run the new playlist.  When complete, resumes the original playlist at the next position.",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/playlists/playable",
+        "description": "Playlist Name",
+        "name": "name",
+        "optional": false,
+        "type": "string"
+      },
+      {
+        "default": "-1",
+        "description": "Start Item Index",
+        "max": 100,
+        "min": -1,
+        "name": "startItem",
+        "optional": true,
+        "type": "int"
+      },
+      {
+        "default": "-1",
+        "description": "End Item Index",
+        "max": 100,
+        "min": -1,
+        "name": "endItem",
+        "optional": true,
+        "type": "int"
+      },
+      {
+        "default": "false",
+        "description": "If Not Running",
+        "help": "Checks to see if this exact item is already running and prevents it from running again.",
+        "name": "ifNotRunning",
+        "optional": true,
+        "type": "bool"
+      }
+    ]
+  },
+  "Insert Playlist Immediate": {
+    "category": "Playlist",
+    "description": "If possible, pauses the currently running playlist and then runs the new playlist.  When complete, resumes the original playlist where it was paused.",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/playlists/playable",
+        "description": "Playlist Name",
+        "name": "name",
+        "optional": false,
+        "type": "string"
+      },
+      {
+        "default": "0",
+        "description": "Start Item Index",
+        "max": 100,
+        "min": 0,
+        "name": "startItem",
+        "optional": true,
+        "type": "int"
+      },
+      {
+        "default": "0",
+        "description": "End Item Index",
+        "max": 100,
+        "min": 0,
+        "name": "endItem",
+        "optional": true,
+        "type": "int"
+      },
+      {
+        "default": "false",
+        "description": "If Not Running",
+        "help": "Checks to see if this exact item is already running and prevents it from running again.",
+        "name": "ifNotRunning",
+        "optional": true,
+        "type": "bool"
+      }
+    ]
+  },
+  "Insert Random Item From Playlist": {
+    "category": "Playlist",
+    "description": "Run a random item from the given playlist.  When complete, resumes the original playlist.",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/playlists/playable",
+        "description": "Playlist Name",
+        "name": "name",
+        "optional": false,
+        "type": "string"
+      },
+      {
+        "default": "false",
+        "description": "Immediate",
+        "name": "immediate",
+        "optional": true,
+        "type": "bool"
+      }
+    ]
+  },
+  "Play Media": {
+    "category": "Media",
+    "description": "Plays the media in the background",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/media",
+        "description": "Media",
+        "name": "media",
+        "optional": false,
+        "type": "string"
+      },
+      {
+        "default": "1",
+        "description": "Loop Count",
+        "max": 100,
+        "min": 1,
+        "name": "loop",
+        "optional": false,
+        "type": "int"
+      },
+      {
+        "default": "0",
+        "description": "Volume Adjust",
+        "max": 100,
+        "min": -100,
+        "name": "volume",
+        "optional": false,
+        "type": "int"
+      },
+      {
+        "default": "1",
+        "description": "Stream Slot",
+        "max": 5,
+        "min": 1,
+        "name": "slot",
+        "optional": false,
+        "type": "int"
+      },
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/options/PlaylistVideoOutput",
+        "description": "Video Output",
+        "name": "videoOut",
+        "optional": true,
+        "type": "string"
+      },
+      {
+        "default": "false",
+        "description": "Sync To Show",
+        "name": "sync",
+        "optional": true,
+        "type": "bool"
+      }
+    ]
+  },
+  "SLED - Trigger Donation": {
+    "category": "Plugins",
+    "description": "Simulate a donation being placed in the Santa Mailbox and play the donation video clip.",
+    "args": []
+  },
+  "Start Playlist": {
+    "category": "Playlist",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/playlists/playable",
+        "description": "Playlist Name",
+        "name": "name",
+        "optional": false,
+        "type": "string"
+      },
+      {
+        "default": "false",
+        "description": "Repeat",
+        "name": "repeat",
+        "optional": true,
+        "type": "bool"
+      },
+      {
+        "default": "false",
+        "description": "If Not Running",
+        "help": "Checks to see if this exact item is already running and prevents it from running again.",
+        "name": "ifNotRunning",
+        "optional": true,
+        "type": "bool"
+      },
+      {
+        "default": "false",
+        "description": "Protected from Schedule Override",
+        "name": "scheduleProtected",
+        "optional": true,
+        "type": "bool"
+      }
+    ]
+  },
+  "Start Playlist At Item": {
+    "category": "Playlist",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/playlists",
+        "description": "Playlist Name",
+        "name": "name",
+        "optional": false,
+        "type": "string"
+      },
+      {
+        "description": "Item Index",
+        "max": 100,
+        "min": 1,
+        "name": "item",
+        "optional": false,
+        "type": "int"
+      },
+      {
+        "default": "false",
+        "description": "Repeat",
+        "name": "repeat",
+        "optional": true,
+        "type": "bool"
+      },
+      {
+        "default": "false",
+        "description": "If Not Running",
+        "help": "Checks to see if this exact item is already running and prevents it from running again.",
+        "name": "ifNotRunning",
+        "optional": true,
+        "type": "bool"
+      },
+      {
+        "default": "false",
+        "description": "Protected from Schedule Override",
+        "name": "scheduleProtected",
+        "optional": true,
+        "type": "bool"
+      }
+    ]
+  },
+  "Start Playlist At Random Item": {
+    "category": "Playlist",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/playlists",
+        "description": "Playlist Name",
+        "name": "name",
+        "optional": false,
+        "type": "string"
+      },
+      {
+        "default": "false",
+        "description": "Repeat",
+        "name": "repeat",
+        "optional": true,
+        "type": "bool"
+      },
+      {
+        "default": "false",
+        "description": "If Not Running",
+        "help": "Checks to see if this exact item is already running and prevents it from running again.",
+        "name": "ifNotRunning",
+        "optional": true,
+        "type": "bool"
+      }
+    ]
+  },
+  "Trigger Command Preset": {
+    "category": "Events",
+    "args": [
+      {
+        "allowBlanks": false,
+        "contentListUrl": "api/commandPresets?names=true",
+        "description": "Preset Name",
+        "name": "name",
+        "optional": false,
+        "type": "datalist"
+      }
+    ]
+  }
+}
