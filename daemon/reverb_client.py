@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import connect
 
 LOG = logging.getLogger(__name__)
-PLUGIN_VERSION = '0.12.0'
+PLUGIN_VERSION = '0.13.0'
 HEARTBEAT_PATH = '/api/fpp/controller/heartbeat'
 RECEIPT_PATH = '/api/fpp/donations/receipt'
 AUTH_PATH = '/api/fpp/websocket/authorize'
@@ -88,7 +88,7 @@ def accept_donation(identity, channel, data, seen, now):
     signature = data['signature']
     if not isinstance(signature,str) or not re.fullmatch(r'[a-f0-9]{64}',signature) or not hmac.compare_digest(signature,expected): return False
     event_id = data['delivery_id']
-    if hasattr(seen,'claim'): return seen.claim(event_id,expires,now)
+    if hasattr(seen,'claim'): return seen.claim(event_id,expires,now, {'event_id':data['event_id'],'delivery_id':event_id,'channel':channel})
     for key in list(seen):
         if seen[key] <= now: del seen[key]
     if event_id in seen or len(seen)>=4096: return False
@@ -210,7 +210,9 @@ async def session(identity, state, verify, metric=lambda _: None, seen=None, ret
                         raise ConnectionError() from None
                     if accepted:
                         LOG.info('Demo donation event received: %s',data['delivery_id'])
-                        if len(pending) < 4096:
+                        if hasattr(seen, 'claim'):
+                            pass  # Receipt and replay claim already persisted atomically.
+                        elif len(pending) < 4096:
                             pending[data['delivery_id']] = ({'event_id':data['event_id'],'delivery_id':data['delivery_id'],'channel':channel},data['expires_at']+120)
                         else:
                             LOG.warning('Donation receipt queue full')
@@ -220,22 +222,44 @@ async def session(identity, state, verify, metric=lambda _: None, seen=None, ret
         return
     receiver = asyncio.create_task(receive())
     reporter = asyncio.create_task(heartbeat(identity, channel, subscribed, retries))
-    acknowledger = asyncio.create_task(receipts(identity, pending))
+    acknowledger = None if hasattr(pending, "claim") else asyncio.create_task(receipts(identity, pending))
+    tasks = tuple(t for t in (receiver, reporter, acknowledger) if t is not None)
     try:
-        done, _ = await asyncio.wait((receiver, reporter, acknowledger), return_when=asyncio.FIRST_COMPLETED)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         # Prioritize authentication rejection if both tasks finish together.
         if reporter in done: await reporter
         if acknowledger in done: await acknowledger
         if receiver in done: await receiver
     finally:
-        for task in (receiver, reporter, acknowledger): task.cancel()
-        await asyncio.gather(receiver, reporter, acknowledger, return_exceptions=True)
+        for task in tasks: task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+async def durable_receipts(identity, ledger):
+    while True:
+        try:
+            await receipts(identity, ledger)
+        except Rejected:
+            await asyncio.sleep(60)
+        except (OSError, ValueError, TypeError):
+            LOG.warning('Donation receipt storage unavailable; will retry')
+            await asyncio.sleep(5)
 
 async def reconnect(identity,state,verify,metric=lambda _: None, ledger=None):
+    if ledger is None:
+        await reconnect_loop(identity,state,verify,metric,ledger)
+        return
+    worker = asyncio.create_task(durable_receipts(identity, ledger))
+    try:
+        await reconnect_loop(identity,state,verify,metric,ledger)
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+async def reconnect_loop(identity,state,verify,metric=lambda _: None, ledger=None):
     delay=5
     retries=0
     seen=ledger if ledger is not None else {}
-    pending={}
+    pending=ledger if ledger is not None else {}
     while True:
         subscribed_at=None
         def update(value):

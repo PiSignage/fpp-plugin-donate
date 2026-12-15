@@ -26,7 +26,7 @@ mkdir -p -m 700 "$PRIVATE"
 chmod 700 "$PRIVATE"
 chmod 600 "$CONFIG"
 if [[ $(id -u) == 0 ]]; then chown fpp:fpp "$PRIVATE" "$CONFIG"; fi
-printf '[%s] FPP Donate 0.12.0 installed; configuration preserved.\n' "$(date -Is)" >> "$LOGDIR/plugin-fpp-plugin-donate.log"
+printf '[%s] FPP Donate 0.13.0 installed; configuration preserved.\n' "$(date -Is)" >> "$LOGDIR/plugin-fpp-plugin-donate.log"
 # FPP plugin hooks must have root privileges for systemd installation.
 if [[ $(id -u) != 0 ]]; then
     echo 'Run this installer as root to install the service.' >&2; exit 1
