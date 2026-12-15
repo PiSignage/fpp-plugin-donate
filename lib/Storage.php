@@ -1,6 +1,8 @@
 <?php
 namespace FppDonate;
 
+require_once __DIR__.'/ActionConfig.php';
+
 final class Storage {
     public const HOSTED = 'https://donate.fpp-zettle.co.uk';
     private string $config;
@@ -66,6 +68,21 @@ final class Storage {
             if (is_link($p)) throw new \RuntimeException('Unsafe credential path.');
             if (!file_exists($p)) return;
             if (!is_file($p) || !@unlink($p)) throw new \RuntimeException('Cannot remove credentials.');
+        });
+    }
+    public function actions(): array {
+        return $this->locked(function(){
+            $p=$this->private.'/actions.json';
+            clearstatcache(true,$p);
+            if (!file_exists($p)&&!is_link($p)) return ActionConfig::defaults();
+            if (is_link($p) || !is_file($p) || filesize($p)>65536) throw new \RuntimeException('Invalid action storage.');
+            return ActionConfig::validate($this->read($p));
+        });
+    }
+    public function saveActions(array $config): void {
+        $config=ActionConfig::validate($config);
+        $this->locked(function() use($config){
+            $this->write($this->private.'/actions.json',$config);
         });
     }
     public function csrf(): string {
