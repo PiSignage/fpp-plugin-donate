@@ -1,4 +1,4 @@
-"""Receive-only Reverb connection. Donation action matching is dry-run only."""
+"""Receive-only Reverb connection. Donation action execution is optional and local."""
 import asyncio
 import http.client
 import hashlib
@@ -214,8 +214,8 @@ async def session(identity, state, verify, metric=lambda _: None, seen=None, ret
                             # Receipt and replay claim already persisted atomically.
                             # Read local settings only after a newly accepted donation.
                             try:
-                                from action_matcher import dry_run
-                                dry_run(seen.directory, data)
+                                from action_executor import process_donation
+                                await process_donation(seen.directory, data, identity)
                             except Exception:
                                 LOG.warning('Donation action match unavailable; receipt preserved')
                         elif len(pending) < 4096:

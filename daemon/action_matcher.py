@@ -38,7 +38,8 @@ def text(value, limit, blank=False):
 
 
 def validate(config):
-    if (not isinstance(config, dict) or set(config) != CONFIG_KEYS
+    if (not isinstance(config, dict) or set(config) not in (CONFIG_KEYS, CONFIG_KEYS | {'execute_enabled'})
+            or ('execute_enabled' in config and type(config['execute_enabled']) is not bool)
             or type(config['schema_version']) is not int or config['schema_version'] != 1
             or type(config['enabled']) is not bool or type(config['demo_enabled']) is not bool
             or not isinstance(config['actions'], list) or len(config['actions']) > 100):

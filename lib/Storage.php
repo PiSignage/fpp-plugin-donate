@@ -3,6 +3,7 @@ namespace FppDonate;
 
 require_once __DIR__.'/ActionConfig.php';
 require_once __DIR__.'/ActionRules.php';
+require_once __DIR__.'/ActionHistory.php';
 
 final class Storage {
     public const HOSTED = 'https://donate.fpp-zettle.co.uk';
@@ -88,6 +89,9 @@ final class Storage {
                 throw new \InvalidArgumentException('Action settings changed in another request. Reload the page before saving.');
             $this->write($this->private.'/actions.json',$config);
         });
+    }
+    public function actionHistory(): array {
+        return ActionHistory::read($this->private);
     }
     public function csrf(): string {
         return $this->locked(function(){ $p=$this->private.'/csrf.json'; if (!file_exists($p)&&!is_link($p)) $this->write($p,['token'=>bin2hex(random_bytes(32))]); $t=$this->read($p)['token']??null; if (!is_string($t)||!preg_match('/\A[a-f0-9]{64}\z/',$t)) throw new \RuntimeException('Invalid CSRF storage.'); return $t; });

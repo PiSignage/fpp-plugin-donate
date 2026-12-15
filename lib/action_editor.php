@@ -5,7 +5,7 @@ use FppDonate\ActionRules;
 <div class="card mb-3">
 <div class="card-header">Donation Actions</div>
 <div class="card-body">
-<p class="text-muted">Configure local FPP commands by donation amount. One matching action is selected. Commands are not executed in this version.</p>
+<p class="text-muted">Configure local FPP commands by donation amount. One matching action is selected. Execution is optional and only new, verified demo donations can run commands.</p>
 <?php if ($donateActions===null || $donateCatalog===null || !$donateCsrf): ?>
 <div class="alert alert-warning">Action configuration is unavailable. Check private storage and permissions. Existing connection settings are unaffected.</div>
 <?php else: ?>
@@ -28,6 +28,7 @@ No command was sent and changes have not been saved.
 <input type="hidden" name="actions_json" id="donateActionsJson">
 <div class="form-check mb-2"><input type="checkbox" id="donateActionsEnabled" class="form-check-input"><label for="donateActionsEnabled" class="form-check-label">Enable donation action matching</label></div>
 <div class="form-check mb-3"><input type="checkbox" id="donateActionsDemo" class="form-check-input"><label for="donateActionsDemo" class="form-check-label">Allow demo donations to match actions</label></div>
+<div class="form-check mb-3"><input type="checkbox" id="donateActionsExecute" class="form-check-input"><label for="donateActionsExecute" class="form-check-label">Execute matched commands on this FPP controller</label><div class="small text-muted">Off = dry run. On = a qualifying demo donation can perform a real FPP action. Review presets and playlist settings before enabling.</div></div>
 <p class="small text-muted">Amounts use currency minor units (GBP: 100 = £1.00). Ranges include both endpoints. Leave maximum blank for no limit. Higher priority wins; equal priorities use the first listed action.</p>
 <div id="donateActionNotice" class="small text-muted mb-2" role="status"></div>
 <div id="donateActionError" class="alert alert-danger" role="alert" hidden></div>

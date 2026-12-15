@@ -41,3 +41,28 @@ node tests/action_payload.js
 ```
 
 No Laravel changes or database migrations are needed for this batch.
+
+## Stage 13.7.6D+E — Optional local execution and durable action results
+
+Existing action configuration files remain valid and execution defaults to off. To opt in, go to Content Setup → FPP Donate → Donation Actions, check **Execute matched commands on this FPP controller**, and Save Actions. Matching and demo matching must also be enabled, and the selected rule enabled. Preview Match never sends a command. Only newly authenticated, assigned, signed, unexpired demo donations accepted by the durable replay ledger can execute. Real payment events remain unsupported at this stage.
+
+The daemon sends a single HTTP POST to loopback (127.0.0.1:80) using the named FPP command route and a JSON positional array. It does not forward tokens, accept a remote URL, follow redirects, or retry. Arguments come exclusively from the local validated action config. The four-second deadline is further limited by the event's 30-second validity; the daemon rechecks the saved action config and current local pairing immediately before sending. An in-flight command cannot be recalled.
+
+A separate owner-only, atomic journal in private storage records a reservation **before** any command is sent. It suppresses duplicate deliveries and duplicate donation IDs for the same controller while retained, including across restart. The existing replay ledger independently guards fresh deliveries and persists receipts. A missing/corrupt/unwritable execution journal (other than a genuinely absent first-use journal) prevents execution. No retry is made on timeout, ambiguous outcome, cancellation, HTTP error, or incomplete attempt. A crash after reservation but before sending can mean a missed action; this is deliberate rather than risking a duplicate. Results record the HTTP status, not the response body or credentials. A 2xx HTTP response is not proof of playback, nor proof of command-level success for the command-specific FPP result. The page displays the latest 20 attempts and journal entries are bounded to 256 (unexpired entries are not evicted).
+
+To upgrade manually from BC after pulling this update:
+
+```sh
+sudo install -m 644 daemon/reverb_client.py daemon/action_matcher.py daemon/action_executor.py daemon/execution_journal.py /opt/fpp-donate-service/
+sudo systemctl restart fpp-donate.service
+```
+
+The existing catalog installed in BC is unchanged. The usual installer copies the new modules. The Laravel receipt still confirms receipt of a donation event, not execution; no Laravel changes are required.
+
+```sh
+php tests/action_execution.php
+/opt/fpp-donate-service/venv/bin/python -B tests/action_execution.py
+node tests/action_payload.js # optional on a development machine
+```
+
+The local POST route is documented in FPP's source (src/fpp.cpp) and its OpenAPI explorer (Help → REST API).

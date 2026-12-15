@@ -15,6 +15,7 @@ $donateCorrupt = false;
 $donateCsrf = '';
 $donateActions = $donateCatalog = $donateDraft = $donatePreview = null;
 $donatePreviewed = false;
+$donateHistory = null;
 $donateRevision = null;
 try {
     $donateStore = new Storage($settings['configDirectory']);
@@ -44,7 +45,7 @@ try {
             $revision=ActionForm::revision($_POST['actions_revision']??null);
             if ($action==='save_actions') {
                 $donateStore->saveActions($draft,$revision);
-                $donateSaved='Donation actions saved. Preview and matching only — commands are not executed.';
+                $donateSaved=($draft['execute_enabled']??false)?'Donation actions saved. Command execution enabled for qualifying new demo donations.':'Donation actions saved. Command execution off (dry run).';
             } else {
                 $donatePreview=ActionForm::preview($draft,$_POST);
                 $donateDraft=$draft;
@@ -64,6 +65,7 @@ try {
 try {if (isset($donateStore)) {$donateConfig=$donateStore->config();}} catch (\Throwable $e) {$donateConfig=null; $donateError='Storage unavailable. Check installation and permissions.';}
 if (isset($donateStore)) {
     try {$donateActions=$donateStore->actions(); $donateCatalog=ActionRules::catalog();} catch (\Throwable $e) {}
+    try {$donateHistory=$donateStore->actionHistory();} catch (\Throwable $e) {}
     try {$donatePaired=$donateStore->credentials()!==null;} catch (\Throwable $e) {$donateCorrupt=true;}
 }
 
@@ -84,7 +86,7 @@ $donateEscape=static fn($v)=>htmlspecialchars($v,ENT_QUOTES,'UTF-8');
 <?php if ($donateError): ?><div class="alert alert-danger"><?= $donateEscape($donateError) ?></div><?php endif; ?>
 <?php if ($donateSaved): ?><div class="alert alert-success"><?= $donateEscape($donateSaved) ?></div><?php endif; ?>
 <div id="donateLiveStatus" class="card mb-3"><div class="card-header">Connection Status</div><div class="card-body"><p><strong>Plugin:</strong> <?= !$donateConfig?'Unavailable':($donateConfig['enabled']?'Enabled':'Disabled') ?></p><p><strong>Controller:</strong> <?= $donateCorrupt?'Credential recovery required':($donatePaired?($donateVerified?'Paired — verified in this request':'Credentials stored (not verified in this request)'):'Not paired') ?></p><p class="mb-0"><strong>Connection:</strong> <?= $donateEscape($donateService) ?> </p><p><strong>Connection uptime:</strong> <?= is_int($donateDetails['connected_at']??null)?gmdate('H:i:s',max(0,time()-$donateDetails['connected_at'])):'—' ?></p><p><strong>Last authentication:</strong> <?= is_int($donateDetails['last_authentication']??null)?max(0,time()-$donateDetails['last_authentication']).' seconds ago':'—' ?></p><p><strong>Automatic retries:</strong> <?= is_int($donateDetails['reconnections']??null)?$donateDetails['reconnections']:'—' ?></p><p><strong>Last synthetic test:</strong> <?= is_int($donateDetails['last_test_event']??null)?max(0,time()-$donateDetails['last_test_event']).' seconds ago':'—' ?></p><small class="text-muted">Updates every 5 seconds</small></div></div>
-<script>(()=>{async function refresh(){try{const r=await fetch(location.href,{method:'GET',cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error();const d=new DOMParser().parseFromString(await r.text(),'text/html');const n=d.getElementById('donateLiveStatus');if(!n)throw Error();document.getElementById('donateLiveStatus').replaceChildren(...n.childNodes);}catch(e){const el=document.getElementById('donateLiveStatus');el.textContent='Live status unavailable — retrying';}finally{setTimeout(refresh,5000);}}setTimeout(refresh,5000);})();</script>
+<script>(()=>{async function refresh(){try{const r=await fetch(location.href,{method:'GET',cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error();const d=new DOMParser().parseFromString(await r.text(),'text/html');const n=d.getElementById('donateLiveStatus');if(!n)throw Error();document.getElementById('donateLiveStatus').replaceChildren(...n.childNodes);const history=d.getElementById('donateExecutionHistory'), local=document.getElementById('donateExecutionHistory');if(history&&local)local.replaceChildren(...history.childNodes);}catch(e){const el=document.getElementById('donateLiveStatus');el.textContent='Live status unavailable — retrying';}finally{setTimeout(refresh,5000);}}setTimeout(refresh,5000);})();</script>
 <?php if ($donateConfig && $donateCsrf && !$donateCorrupt): ?>
 <form method="post"><input type="hidden" name="donate_csrf" value="<?= $donateEscape($donateCsrf) ?>">
 <div class="card mb-3"><div class="card-header">General Settings</div><div class="card-body">
@@ -118,4 +120,5 @@ $donateEscape=static fn($v)=>htmlspecialchars($v,ENT_QUOTES,'UTF-8');
 <?php endif; ?>
 <?php endif; ?></div></div>
 <?php require __DIR__.'/lib/action_editor.php'; ?>
+<?php require __DIR__.'/lib/action_history.php'; ?>
 </div>

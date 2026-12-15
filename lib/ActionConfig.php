@@ -16,7 +16,13 @@ final class ActionConfig {
         return is_string($v) && strlen($v)<=$max && ($empty || trim($v)!=='') && !preg_match('/[\x00-\x1f\x7f]/',$v) && preg_match('//u',$v)===1;
     }
     public static function validate(array $c): array {
-        self::keys($c,['schema_version','enabled','demo_enabled','actions']);
+        $keys=['schema_version','enabled','demo_enabled','actions'];
+        // Existing Stage 13.7.6BC configurations remain valid, with execution off.
+        if (array_key_exists('execute_enabled',$c)) {
+            $keys[]='execute_enabled';
+            if (!is_bool($c['execute_enabled'])) throw new \InvalidArgumentException('Invalid execution setting.');
+        }
+        self::keys($c,$keys);
         if ($c['schema_version']!==1 || !is_bool($c['enabled']) || !is_bool($c['demo_enabled']) || !is_array($c['actions']) || !array_is_list($c['actions']) || count($c['actions'])>100) throw new \InvalidArgumentException('Invalid action configuration.');
         $ids=[];
         foreach ($c['actions'] as $a) {

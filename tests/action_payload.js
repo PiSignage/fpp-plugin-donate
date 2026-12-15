@@ -27,5 +27,6 @@ for(const changes of [
     assert.throws(()=>prepare([{...base,...changes}],catalog,true,true));checks++;
 }
 const c=prepare([base],catalog,false,false);
-assert.equal(c.enabled,false);assert.equal(c.demo_enabled,false);checks++;
+assert.equal(c.enabled,false);assert.equal(c.demo_enabled,false);assert.equal(c.execute_enabled,false);checks++;
+assert.equal(prepare([base],catalog,true,true,true).execute_enabled,true);checks++;
 console.log(checks+' action payload checks passed.');
