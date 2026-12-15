@@ -22,7 +22,8 @@
             "Pairing code",
             "Controller bearer token",
             "Socket ID and controller channel",
-            "Daemon connection state, plugin version and reconnection count"
+            "Daemon connection state, plugin version and reconnection count",
+            "Donation event and delivery identifiers for receipt acknowledgements"
         ],
         "collects": [
             "Controller UUID and authentication token",

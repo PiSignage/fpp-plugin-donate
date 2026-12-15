@@ -14,8 +14,9 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import connect
 
 LOG = logging.getLogger(__name__)
-PLUGIN_VERSION = '0.11.0'
+PLUGIN_VERSION = '0.12.0'
 HEARTBEAT_PATH = '/api/fpp/controller/heartbeat'
+RECEIPT_PATH = '/api/fpp/donations/receipt'
 AUTH_PATH = '/api/fpp/websocket/authorize'
 
 class Rejected(Exception): pass
@@ -29,6 +30,7 @@ def request(identity, path, body=None):
         conn.request('GET' if body is None else 'POST', path, None if body is None else json.dumps(body),
                      {'Authorization': 'Bearer '+token, 'Accept':'application/json', 'Content-Type':'application/json'})
         r = conn.getresponse()
+        if path == RECEIPT_PATH and r.status in (403,409,422): raise Invalid()
         if r.status in (401,403): raise Rejected()
         if r.status != 200: raise ConnectionError()
         raw = r.read(65537)
@@ -120,8 +122,28 @@ async def heartbeat(identity, channel, subscribed, retries):
             try: await asyncio.wait_for(subscribed.wait(), timeout=random.uniform(55, 65))
             except TimeoutError: pass
 
-async def session(identity, state, verify, metric=lambda _: None, seen=None, retries=None):
+async def receipts(identity, pending):
+    while True:
+        now = time.time()
+        for key, (body, deadline) in list(pending.items()):
+            if now >= deadline:
+                pending.pop(key, None); LOG.warning('Donation receipt expired: %s', key); continue
+            try:
+                result = await bounded(request, identity, RECEIPT_PATH, body)
+                if result.get('accepted') is not True: raise Invalid()
+            except Rejected:
+                raise
+            except Invalid:
+                pending.pop(key, None); LOG.warning('Donation receipt rejected: %s', key)
+            except Exception:
+                LOG.debug('Donation receipt unavailable; will retry: %s', key)
+            else:
+                pending.pop(key, None); LOG.info('Donation receipt acknowledged: %s', key)
+        await asyncio.sleep(2)
+
+async def session(identity, state, verify, metric=lambda _: None, seen=None, retries=None, pending=None):
     if seen is None: seen={}
+    if pending is None: pending={}
     state('connecting')
     result = await bounded(verify, identity)
     if result=='rejected': raise Rejected()
@@ -188,32 +210,39 @@ async def session(identity, state, verify, metric=lambda _: None, seen=None, ret
                         raise ConnectionError() from None
                     if accepted:
                         LOG.info('Demo donation event received: %s',data['delivery_id'])
+                        if len(pending) < 4096:
+                            pending[data['delivery_id']] = ({'event_id':data['event_id'],'delivery_id':data['delivery_id'],'channel':channel},data['expires_at']+120)
+                        else:
+                            LOG.warning('Donation receipt queue full')
                 # All other application events ignored.
     if retries is None:
         await receive()
         return
     receiver = asyncio.create_task(receive())
     reporter = asyncio.create_task(heartbeat(identity, channel, subscribed, retries))
+    acknowledger = asyncio.create_task(receipts(identity, pending))
     try:
-        done, _ = await asyncio.wait((receiver, reporter), return_when=asyncio.FIRST_COMPLETED)
+        done, _ = await asyncio.wait((receiver, reporter, acknowledger), return_when=asyncio.FIRST_COMPLETED)
         # Prioritize authentication rejection if both tasks finish together.
         if reporter in done: await reporter
+        if acknowledger in done: await acknowledger
         if receiver in done: await receiver
     finally:
-        for task in (receiver, reporter): task.cancel()
-        await asyncio.gather(receiver, reporter, return_exceptions=True)
+        for task in (receiver, reporter, acknowledger): task.cancel()
+        await asyncio.gather(receiver, reporter, acknowledger, return_exceptions=True)
 
 async def reconnect(identity,state,verify,metric=lambda _: None, ledger=None):
     delay=5
     retries=0
     seen=ledger if ledger is not None else {}
+    pending={}
     while True:
         subscribed_at=None
         def update(value):
             nonlocal subscribed_at
             if value=='subscribed': subscribed_at=asyncio.get_running_loop().time()
             state(value)
-        try: await session(identity,update,verify,metric,seen,lambda: retries)
+        try: await session(identity,update,verify,metric,seen,lambda: retries,pending)
         except Rejected: state('rejected'); await asyncio.sleep(60); retries+=1; metric('retry'); continue
         except (Invalid,ValueError,TypeError): state('invalid_response')
         except Exception: state('unavailable')

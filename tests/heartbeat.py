@@ -13,7 +13,7 @@ class Heartbeat(unittest.IsolatedAsyncioTestCase):
             return {'accepted':True}
         with patch.object(r,'bounded',send):
             with self.assertRaises(r.Rejected): await r.heartbeat(I,C,ready,lambda:3)
-        self.assertEqual(reports,[dict(state='connecting',plugin_version='0.11.0',reconnections=3),dict(state='subscribed',plugin_version='0.11.0',reconnections=3,channel=C)])
+        self.assertEqual(reports,[dict(state='connecting',plugin_version='0.12.0',reconnections=3),dict(state='subscribed',plugin_version='0.12.0',reconnections=3,channel=C)])
     async def test_temporary_failure_retries(self):
         ready=asyncio.Event(); ready.set(); calls=[]
         async def send(*args):
